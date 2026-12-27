@@ -1,35 +1,52 @@
 # VoiceFlow
 
-VoiceFlow is a Windows-first, cross-platform voice input utility. The Windows edition is the first target; mobile keyboard/input integrations are planned as separate platform clients.
+VoiceFlow is a local-first, Windows-first voice input platform designed to work across desktop applications and to provide a shared voice interface for first-party applications. Android and iOS clients are planned as separate platform-specific front ends.
 
-## Windows MVP
+## Product architecture
 
-- Polished WPF desktop shell (initial scaffold committed).
-- Japanese speech-recognition prototype using Windows Speech API.
-- Planned: system-tray resident mode and global shortcut.
-- Planned: context-menu launch for editable controls through UI Automation and app-specific integrations.
-- Planned: caret-safe Unicode insertion with clipboard preservation.
-- Speech engine abstraction is a follow-up so offline Whisper/Vosk engines can be integrated.
+- **VoiceFlow Core** — speech-engine abstraction, language/model selection, text normalization, vocabulary and command handling.
+- **Windows Host** — tray app, global shortcut, recording overlay, UI Automation target inspection, safe text insertion and local IPC.
+- **SDK / IPC** — versioned local protocol for applications to request transcription and receive text.
+- **Application adapters** — native integrations for AtelIer, MovieMaker, FashionDesigner, CharacterDesigner, 3DDesigner and AIStudio.
+- **Mobile clients** — Android IME and iOS keyboard/app integration, subject to platform restrictions.
 
-## Important Windows integration constraint
+## Windows integration constraint
 
-Windows does not provide one universal API for adding a native menu item to every third-party application's text-box context menu. Each application owns its own menu. VoiceFlow will use a layered strategy: app-specific context-menu integration where supported, UI Automation for editable-control detection, and a global shortcut/tray entry as the reliable fallback. It will not register an Explorer file-menu command and claim that it works in every text field.
+Windows does not provide one universal API for adding a native menu item to every third-party application's text-field context menu. Each application owns its own menu. VoiceFlow uses a layered strategy: global shortcut and tray entry, UI Automation for editable-control inspection, safe text insertion where supported, and per-application context-menu adapters where possible. It will not register an Explorer file-menu command and claim that it works in every text field.
+
+## Repository layout
+
+- `src/VoiceFlow` — Windows WPF host shell and current speech-recognition prototype.
+- `src/VoiceFlow.SDK` — .NET client SDK and versioned local IPC message contract.
+- `docs/ARCHITECTURE.md` — platform and security architecture.
+- `docs/SDK_INTEGRATION.md` — first-party application integration guide.
+- `docs/ROADMAP.md` — staged delivery and verification gates.
 
 ## Current implementation status
 
 - [x] Initial WPF UI and project scaffold
-- [x] Basic Japanese dictation prototype
-- [ ] Context-menu integration for editable controls
-- [ ] Caret-aware insertion into the originating application
-- [ ] Clipboard preservation and restoration
+- [x] Basic Japanese dictation prototype (runtime availability depends on installed Windows speech resources)
+- [x] Versioned IPC request/response contract
+- [x] Initial .NET SDK client project
+- [ ] Windows named-pipe host/server
+- [ ] Streaming partial/final result delivery
+- [ ] Engine abstraction and local Whisper-family backend
 - [ ] Tray resident mode and global shortcut
-- [ ] Build and runtime verification on Windows 10/11
+- [ ] UI Automation target capture and safe text insertion
+- [ ] Native context-menu adapters for individually verified applications
+- [ ] AtelIer and other first-party SDK integrations
+- [ ] Android and iOS clients
+- [ ] Windows build and runtime verification
 
 Tracking issue: [#1](https://github.com/Maguro-JP/VoiceFlow/issues/1)
 
 ## Development
 
-- Target: Windows 10/11 x64
-- UI: .NET 8 WPF
+- Windows target: Windows 10/11 x64
+- Host UI: .NET 8 WPF
+- SDK: .NET 8
 - Language: C#
+- Local IPC: Windows named pipes
 - No telemetry by default
+
+See [Architecture](docs/ARCHITECTURE.md), [SDK integration](docs/SDK_INTEGRATION.md), and [Roadmap](docs/ROADMAP.md).
