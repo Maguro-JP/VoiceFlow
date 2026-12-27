@@ -5,6 +5,14 @@ public sealed class VoiceFlowRecognitionService : IAsyncDisposable
     private readonly SemaphoreSlim _gate = new(1, 1);
     private VoiceFlowRecognitionSession? _activeSession;
 
+    public string GetStatus()
+    {
+        var engine = new SystemSpeechRecognitionEngine();
+        return engine.IsAvailable
+            ? $"host-ready;engine={engine.EngineId};languages={string.Join(",", engine.SupportedLanguages)}"
+            : "host-ready;recognition-unavailable";
+    }
+
     public async Task<VoiceFlowRecognitionSession> StartAsync(
         string language,
         IReadOnlyList<string>? vocabulary,
