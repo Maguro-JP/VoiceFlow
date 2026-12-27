@@ -11,6 +11,7 @@ The initial .NET SDK project is `src/VoiceFlow.SDK`. It defines a versioned loca
 - `GetStatusAsync`
 - `StartTranscriptionAsync`
 - `GetTranscriptionResultAsync`
+- `CancelTranscriptionAsync`
 - `StopTranscriptionAsync`
 
 The Windows desktop host now handles ping/status, transcription start/stop and transcript polling. Start returns a session ID; polling returns confirmed segments plus the current hypothesis; stop returns the final transcript. The first recognition adapter uses Windows System.Speech and requires the requested language recognizer to be installed. Push-based IPC streaming and a local Whisper backend are still pending.
@@ -23,7 +24,7 @@ Applications should use a native microphone button in their own input surfaces. 
 - FashionDesigner / CharacterDesigner / 3DDesigner: design descriptions, dimensions, material notes and revision instructions.
 - AIStudio: prompt editor and parameter descriptions.
 
-The application should receive recognized text as data and decide where to place it. Do not force global keyboard injection for app-integrated mode. For this first protocol version, call `StartTranscriptionAsync`, poll `GetTranscriptionResultAsync(sessionId)` while the user speaks, then call `StopTranscriptionAsync(sessionId)` to finalize. Check `Success` and `ErrorCode` on every response.
+The application should receive recognized text as data and decide where to place it. Do not force global keyboard injection for app-integrated mode. For this first protocol version, call `StartTranscriptionAsync`, poll `GetTranscriptionResultAsync(sessionId)` while the user speaks, then call `StopTranscriptionAsync(sessionId)` to finalize, or `CancelTranscriptionAsync(sessionId)` to discard and cancel the session. Check `Success` and `ErrorCode` on every response.
 
 ## Minimal .NET usage
 
@@ -45,7 +46,7 @@ if (final.Success)
     promptTextBox.Text = final.Text ?? "";
 ```
 
-This is polling-based and intended as an initial SDK surface. Push-based events, richer session state and cancellation are planned.
+This is polling-based and intended as an initial SDK surface. Push-based events and richer session state are planned. Cancellation is available through `CancelTranscriptionAsync`.
 
 ## Integration principles
 
