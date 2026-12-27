@@ -22,7 +22,7 @@ public sealed class VoiceFlowClient
             throw new ArgumentException("Pipe name is required.", nameof(pipeName));
 
         _pipeName = pipeName;
-        _timeout = timeout ?? TimeSpan.FromSeconds(5);
+        _timeout = timeout ?? TimeSpan.FromSeconds(20);
     }
 
     public Task<VoiceFlowResponse> PingAsync(CancellationToken cancellationToken = default) =>
