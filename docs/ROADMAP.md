@@ -2,7 +2,7 @@
 
 | Phase | Scope | Exit criteria |
 |---|---|---|
-| 1 | Core architecture, versioned IPC protocol, .NET SDK contract | Contract documented; SDK compiles |
+| 1 | Core architecture, versioned IPC protocol, .NET SDK contract and initial host ping/status endpoint | Contract documented; SDK and host build verified |
 | 2 | Windows host service, engine abstraction, health/status | Host starts reliably; SDK ping/status verified |
 | 3 | Streaming transcription and cancellation | Partial/final events and cancellation tested |
 | 4 | Global shortcut, tray, safe target capture and insertion | Notepad and supported controls pass manual test matrix |
