@@ -22,7 +22,29 @@ Applications should use a native microphone button in their own input surfaces. 
 - FashionDesigner / CharacterDesigner / 3DDesigner: design descriptions, dimensions, material notes and revision instructions.
 - AIStudio: prompt editor and parameter descriptions.
 
-The application should receive recognized text as data and decide where to place it. Do not force global keyboard injection for app-integrated mode.
+The application should receive recognized text as data and decide where to place it. Do not force global keyboard injection for app-integrated mode. For this first protocol version, call `StartTranscriptionAsync`, poll `GetTranscriptionResultAsync(sessionId)` while the user speaks, then call `StopTranscriptionAsync(sessionId)` to finalize. Check `Success` and `ErrorCode` on every response.
+
+## Minimal .NET usage
+
+```csharp
+var voice = new VoiceFlow.SDK.VoiceFlowClient();
+var start = await voice.StartTranscriptionAsync("ja-JP", vocabulary);
+if (!start.Success || start.SessionId is null)
+    throw new InvalidOperationException(start.ErrorMessage ?? start.ErrorCode);
+
+while (userIsRecording)
+{
+    var current = await voice.GetTranscriptionResultAsync(start.SessionId);
+    if (current.Success)
+        transcriptPreview.Text = current.Text ?? "";
+}
+
+var final = await voice.StopTranscriptionAsync(start.SessionId);
+if (final.Success)
+    promptTextBox.Text = final.Text ?? "";
+```
+
+This is polling-based and intended as an initial SDK surface. Push-based events, richer session state and cancellation are planned.
 
 ## Integration principles
 
