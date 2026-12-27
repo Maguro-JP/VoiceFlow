@@ -7,8 +7,7 @@ namespace VoiceFlow.SDK;
 
 /// <summary>
 /// Client for the local VoiceFlow host. Each operation uses a short-lived,
-/// local named-pipe connection. The host service implementation is delivered
-/// separately; this client never falls back to network transport.
+/// local named-pipe connection. This client never falls back to network transport.
 /// </summary>
 public sealed class VoiceFlowClient
 {
