@@ -47,6 +47,20 @@ public sealed class VoiceFlowClient
             Vocabulary: vocabulary), cancellationToken);
     }
 
+    public Task<VoiceFlowResponse> GetTranscriptionResultAsync(
+        string sessionId,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(sessionId))
+            throw new ArgumentException("Session ID is required.", nameof(sessionId));
+
+        return SendAsync(new VoiceFlowRequest(
+            VoiceFlowProtocol.CurrentVersion,
+            Guid.NewGuid().ToString("N"),
+            VoiceFlowCommands.GetTranscriptionResult,
+            SessionId: sessionId), cancellationToken);
+    }
+
     public Task<VoiceFlowResponse> StopTranscriptionAsync(
         string sessionId,
         CancellationToken cancellationToken = default)
