@@ -220,5 +220,14 @@ internal sealed class VoiceFlowPipeServer
                 ErrorCode: "recognition_stop_timeout",
                 ErrorMessage: ex.Message);
         }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return new VoiceFlowResponse(
+                VoiceFlowProtocol.CurrentVersion,
+                request.RequestId,
+                false,
+                ErrorCode: "recognition_stop_failed",
+                ErrorMessage: ex.Message);
+        }
     }
 }
