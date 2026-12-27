@@ -9,9 +9,9 @@ public sealed class VoiceFlowRecognitionService : IAsyncDisposable
     public VoiceFlowRecognitionService(Func<IVoiceRecognitionEngine>? engineFactory = null) =>
         _engineFactory = engineFactory ?? (() => new SystemSpeechRecognitionEngine());
 
-    public string GetStatus()
+    public async Task<string> GetStatusAsync()
     {
-        var engine = _engineFactory();
+        await using var engine = _engineFactory();
         return engine.IsAvailable
             ? $"host-ready;engine={engine.EngineId};languages={string.Join(",", engine.SupportedLanguages)}"
             : "host-ready;recognition-unavailable";
