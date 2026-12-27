@@ -73,8 +73,8 @@ public sealed class VoiceFlowClient
 
         await pipe.ConnectAsync(timeoutCts.Token).ConfigureAwait(false);
 
-        await using var writer = new StreamWriter(pipe, new UTF8Encoding(false), leaveOpen: true) { AutoFlush = true };
-        using var reader = new StreamReader(pipe, Encoding.UTF8, detectEncodingFromByteOrderMarks: false, leaveOpen: true);
+        await using var writer = new StreamWriter(pipe, new UTF8Encoding(false), 1024, leaveOpen: true) { AutoFlush = true };
+        using var reader = new StreamReader(pipe, Encoding.UTF8, detectEncodingFromByteOrderMarks: false, bufferSize: 1024, leaveOpen: true);
 
         var json = JsonSerializer.Serialize(request, JsonOptions);
         await writer.WriteLineAsync(json.AsMemory(), timeoutCts.Token).ConfigureAwait(false);
