@@ -7,8 +7,8 @@ using VoiceFlow.Recognition;
 namespace VoiceFlow;
 
 /// <summary>
-/// Local IPC endpoint hosted by the Windows desktop process.
-/// Recognition commands remain unavailable until the engine/session layer is connected.
+/// Local IPC endpoint hosted by the Windows desktop process. Provides host status,
+/// transcription lifecycle commands, and polling for the current transcript.
 /// </summary>
 internal sealed class VoiceFlowPipeServer
 {
