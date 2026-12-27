@@ -10,9 +10,10 @@ The initial .NET SDK project is `src/VoiceFlow.SDK`. It defines a versioned loca
 - `PingAsync`
 - `GetStatusAsync`
 - `StartTranscriptionAsync`
+- `GetTranscriptionResultAsync`
 - `StopTranscriptionAsync`
 
-The SDK contract is being established first. The Windows named-pipe server and streaming event delivery are not yet implemented, so these methods are not operational until the host service is delivered.
+The Windows desktop host now handles ping/status, transcription start/stop and transcript polling. Start returns a session ID; polling returns confirmed segments plus the current hypothesis; stop returns the final transcript. The first recognition adapter uses Windows System.Speech and requires the requested language recognizer to be installed. Push-based IPC streaming and a local Whisper backend are still pending.
 
 ## Intended application UX
 
@@ -50,7 +51,7 @@ This is polling-based and intended as an initial SDK surface. Push-based events,
 
 1. Detect host availability and show a clear disabled/unavailable state if it is not running.
 2. Request microphone capture only after an explicit user action.
-3. Display listening, processing, partial-result, final-result and error states.
+3. Display listening, processing, partial-result (polling), final-result and error states.
 4. Allow cancellation and never discard already confirmed text without user intent.
 5. Pass domain vocabulary hints (project names, tool terminology, character names) without changing the global dictionary.
 6. Keep voice commands separate from dictated text; require explicit mode selection or a clearly signaled command mode.
