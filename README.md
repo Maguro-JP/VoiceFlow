@@ -28,7 +28,7 @@ Windows does not provide one universal API for adding a native menu item to ever
 - [x] Basic Japanese dictation prototype (runtime availability depends on installed Windows speech resources)
 - [x] Versioned IPC request/response contract
 - [x] Initial .NET SDK client project
-- [x] Windows named-pipe host endpoint (ping/status only; hosted by the desktop process)
+- [x] Windows named-pipe host endpoint (ping/status/start/stop/transcript polling)
 - [x] Engine abstraction and Windows System.Speech adapter (partial/final events inside host)\n- [x] Transcript polling over SDK IPC (confirmed segments + current hypothesis)\n- [ ] Persistent push/event streaming over SDK IPC
 - [ ] Local Whisper-family backend and runtime model management
 - [ ] Tray resident mode and global shortcut
