@@ -42,7 +42,7 @@ internal sealed class VoiceFlowPipeServer
         _shutdown.Dispose();
     }
 
-    private static async Task RunAsync(CancellationToken cancellationToken)
+    private async Task RunAsync(CancellationToken cancellationToken)
     {
         while (!cancellationToken.IsCancellationRequested)
         {
@@ -114,7 +114,7 @@ internal sealed class VoiceFlowPipeServer
                 VoiceFlowProtocol.CurrentVersion, request.RequestId, true, Status: "host-ready"),
 
             VoiceFlowCommands.GetStatus => new VoiceFlowResponse(
-                VoiceFlowProtocol.CurrentVersion, request.RequestId, true, Status: "host-ready;recognition-engine-unavailable"),
+                VoiceFlowProtocol.CurrentVersion, request.RequestId, true, Status: recognitionService.GetStatus()),
 
             VoiceFlowCommands.StartTranscription => await StartSessionAsync(request, recognitionService, cancellationToken),
             VoiceFlowCommands.StopTranscription => await StopSessionAsync(request, recognitionService, cancellationToken),
@@ -146,7 +146,7 @@ internal sealed class VoiceFlowPipeServer
                 SessionId: session.SessionId,
                 Status: "listening");
         }
-        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             return new VoiceFlowResponse(
                 VoiceFlowProtocol.CurrentVersion,
