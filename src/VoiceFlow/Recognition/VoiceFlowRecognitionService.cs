@@ -50,6 +50,14 @@ public sealed class VoiceFlowRecognitionService : IAsyncDisposable
         }
     }
 
+    public string GetCurrentText(string sessionId)
+    {
+        var session = _activeSession;
+        if (session is null || !string.Equals(session.SessionId, sessionId, StringComparison.Ordinal))
+            throw new KeyNotFoundException("The transcription session was not found.");
+        return session.GetCurrentText();
+    }
+
     public async Task<string> StopAsync(string sessionId, CancellationToken cancellationToken)
     {
         await _gate.WaitAsync(cancellationToken);
