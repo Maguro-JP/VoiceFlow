@@ -29,8 +29,8 @@ Windows does not provide one universal API for adding a native menu item to ever
 - [x] Versioned IPC request/response contract
 - [x] Initial .NET SDK client project
 - [x] Windows named-pipe host endpoint (ping/status only; hosted by the desktop process)
-- [ ] Streaming partial/final result delivery
-- [ ] Engine abstraction and local Whisper-family backend
+- [x] Engine abstraction and Windows System.Speech adapter (partial/final events inside host)\n- [ ] Streaming partial/final event delivery over SDK IPC
+- [ ] Local Whisper-family backend and runtime model management
 - [ ] Tray resident mode and global shortcut
 - [ ] UI Automation target capture and safe text insertion
 - [ ] Native context-menu adapters for individually verified applications
