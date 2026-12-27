@@ -6,13 +6,13 @@ namespace VoiceFlow;
 public partial class App : Application
 {
     private VoiceFlowPipeServer? _pipeServer;
-    private VoiceFlowRecognitionService? _recognitionService;
+    public VoiceFlowRecognitionService? RecognitionService { get; private set; }
 
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
-        _recognitionService = new VoiceFlowRecognitionService();
-        _pipeServer = new VoiceFlowPipeServer(_recognitionService);
+        RecognitionService = new VoiceFlowRecognitionService();
+        _pipeServer = new VoiceFlowPipeServer(RecognitionService);
         _pipeServer.Start();
     }
 
@@ -20,8 +20,8 @@ public partial class App : Application
     {
         _pipeServer?.StopAsync().GetAwaiter().GetResult();
         _pipeServer = null;
-        _recognitionService?.DisposeAsync().AsTask().GetAwaiter().GetResult();
-        _recognitionService = null;
+        RecognitionService?.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        RecognitionService = null;
         base.OnExit(e);
     }
 }
