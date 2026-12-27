@@ -31,5 +31,6 @@ public static class VoiceFlowCommands
     public const string Ping = "ping";
     public const string StartTranscription = "transcription.start";
     public const string StopTranscription = "transcription.stop";
+    public const string GetTranscriptionResult = "transcription.get";
     public const string GetStatus = "status.get";
 }
