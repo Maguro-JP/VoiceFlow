@@ -7,4 +7,7 @@
     <AssemblyName>VoiceFlow</AssemblyName><RootNamespace>VoiceFlow</RootNamespace>
   </PropertyGroup>
   <ItemGroup><PackageReference Include="System.Speech" Version="8.0.0" /></ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\VoiceFlow.SDK\VoiceFlow.SDK.csproj" />
+  </ItemGroup>
 </Project>
