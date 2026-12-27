@@ -14,6 +14,9 @@ public partial class App : Application
         RecognitionService = new VoiceFlowRecognitionService();
         _pipeServer = new VoiceFlowPipeServer(RecognitionService);
         _pipeServer.Start();
+
+        MainWindow = new MainWindow();
+        MainWindow.Show();
     }
 
     protected override void OnExit(ExitEventArgs e)
