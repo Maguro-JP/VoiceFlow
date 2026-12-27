@@ -55,10 +55,21 @@ internal sealed class VoiceFlowPipeServer
 
     private static async Task HandleClientAsync(Stream pipe, CancellationToken cancellationToken)
     {
+        using var requestTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        requestTimeout.CancelAfter(TimeSpan.FromSeconds(15));
         using var reader = new StreamReader(pipe, Encoding.UTF8, detectEncodingFromByteOrderMarks: false, bufferSize: 1024, leaveOpen: true);
         await using var writer = new StreamWriter(pipe, new UTF8Encoding(false), 1024, leaveOpen: true) { AutoFlush = true };
 
-        var line = await reader.ReadLineAsync(cancellationToken);
+        string? line;
+        try
+        {
+            line = await reader.ReadLineAsync(requestTimeout.Token);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return; // A local client connected but did not complete a request.
+        }
+
         if (string.IsNullOrWhiteSpace(line) || line.Length > 64 * 1024)
             return;
 
@@ -77,7 +88,7 @@ internal sealed class VoiceFlowPipeServer
 
         var response = HandleRequest(request);
         var json = JsonSerializer.Serialize(response, JsonOptions);
-        await writer.WriteLineAsync(json.AsMemory(), cancellationToken);
+        await writer.WriteLineAsync(json.AsMemory(), requestTimeout.Token);
     }
 
     private static VoiceFlowResponse HandleRequest(VoiceFlowRequest request)
