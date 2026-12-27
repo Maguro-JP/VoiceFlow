@@ -114,7 +114,7 @@ internal sealed class VoiceFlowPipeServer
                 VoiceFlowProtocol.CurrentVersion, request.RequestId, true, Status: "host-ready"),
 
             VoiceFlowCommands.GetStatus => new VoiceFlowResponse(
-                VoiceFlowProtocol.CurrentVersion, request.RequestId, true, Status: recognitionService.GetStatus()),
+                VoiceFlowProtocol.CurrentVersion, request.RequestId, true, Status: await recognitionService.GetStatusAsync()),
 
             VoiceFlowCommands.StartTranscription => await StartSessionAsync(request, recognitionService, cancellationToken),
             VoiceFlowCommands.StopTranscription => await StopSessionAsync(request, recognitionService, cancellationToken),
