@@ -1,36 +1,87 @@
-using System.Speech.Recognition;
 using System.Windows;
+using VoiceFlow.Recognition;
+
 namespace VoiceFlow;
+
 public partial class MainWindow : Window
 {
-    private SpeechRecognitionEngine? _recognizer;
+    private VoiceFlowRecognitionSession? _session;
     private string _transcript = "";
+
     public MainWindow() => InitializeComponent();
 
-    private void MicButton_Click(object sender, RoutedEventArgs e)
+    private async void MicButton_Click(object sender, RoutedEventArgs e)
     {
+        var service = ((App)Application.Current).RecognitionService;
+        if (service is null)
+            return;
+
+        if (_session is not null)
+        {
+            StatusText.Text = "認識を確定しています…";
+            MicButton.IsEnabled = false;
+            try
+            {
+                _transcript = await service.StopAsync(_session.SessionId, CancellationToken.None);
+                TranscriptText.Text = string.IsNullOrWhiteSpace(_transcript) ? "音声を認識できませんでした。" : _transcript;
+                InsertButton.IsEnabled = !string.IsNullOrWhiteSpace(_transcript);
+                StatusText.Text = "音声入力が終了しました";
+                _session = null;
+                MicButton.Content = "🎙";
+            }
+            catch (Exception ex)
+            {
+                StatusText.Text = "音声認識を停止できませんでした";
+                MessageBox.Show(ex.Message, "VoiceFlow", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+            finally
+            {
+                MicButton.IsEnabled = true;
+            }
+            return;
+        }
+
         try
         {
-            if (_recognizer is not null) { _recognizer.RecognizeAsyncCancel(); StatusText.Text = "停止しています…"; return; }
-            _recognizer = new SpeechRecognitionEngine(new System.Globalization.CultureInfo("ja-JP"));
-            _recognizer.LoadGrammar(new DictationGrammar());
-            _recognizer.SetInputToDefaultAudioDevice();
-            _recognizer.SpeechRecognized += (_, args) => Dispatcher.Invoke(() => {
-                if (args.Result.Confidence < 0.45) return;
-                _transcript = args.Result.Text; TranscriptText.Text = _transcript; InsertButton.IsEnabled = true;
-            });
-            _recognizer.RecognizeCompleted += (_, _) => Dispatcher.Invoke(() => {
-                StatusText.Text = "音声入力が終了しました"; _recognizer?.Dispose(); _recognizer = null;
-            });
-            StatusText.Text = "聞き取り中…"; _recognizer.RecognizeAsync(RecognizeMode.Multiple);
+            _transcript = "";
+            TranscriptText.Text = "聞き取った文章がここに表示されます。";
+            InsertButton.IsEnabled = false;
+            StatusText.Text = "音声入力を開始しています…";
+            _session = await service.StartAsync("ja-JP", null, CancellationToken.None);
+            _session.PartialResult += Session_PartialResult;
+            _session.FinalResult += Session_FinalResult;
+            MicButton.Content = "■";
+            StatusText.Text = "聞き取り中… 話し終えたら停止してください";
         }
-        catch (Exception ex) { StatusText.Text = "音声認識を開始できません"; MessageBox.Show(ex.Message, "VoiceFlow", MessageBoxButton.OK, MessageBoxImage.Warning); _recognizer?.Dispose(); _recognizer = null; }
+        catch (Exception ex)
+        {
+            _session = null;
+            MicButton.Content = "🎙";
+            StatusText.Text = "音声認識を開始できません";
+            MessageBox.Show(ex.Message, "VoiceFlow", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
     }
+
+    private void Session_PartialResult(object? sender, RecognitionTextEventArgs e) =>
+        Dispatcher.Invoke(() =>
+        {
+            TranscriptText.Text = string.IsNullOrWhiteSpace(_transcript)
+                ? e.Text
+                : $"{_transcript} {e.Text}";
+        });
+
+    private void Session_FinalResult(object? sender, RecognitionTextEventArgs e) =>
+        Dispatcher.Invoke(() =>
+        {
+            _transcript = _session?.GetCurrentText() ?? e.Text;
+            TranscriptText.Text = _transcript;
+            InsertButton.IsEnabled = true;
+        });
 
     private void InsertButton_Click(object sender, RoutedEventArgs e)
     {
         if (string.IsNullOrWhiteSpace(_transcript)) return;
-        Clipboard.SetText(_transcript); StatusText.Text = "文章をクリップボードにコピーしました";
+        Clipboard.SetText(_transcript);
+        StatusText.Text = "文章をクリップボードにコピーしました";
     }
-    protected override void OnClosed(EventArgs e) { _recognizer?.Dispose(); base.OnClosed(e); }
 }
