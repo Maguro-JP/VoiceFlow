@@ -35,7 +35,7 @@ Do not claim native context-menu support for an application until it has passed 
 
 ## Recognition engine abstraction
 
-The UI and SDK must not depend on one speech engine. Define an engine contract supporting availability, languages, streaming partial/final results, cancellation and diagnostics. Candidate engines can include Windows Speech, local Whisper-family runtimes and optional remote providers. Engine availability must be detected at runtime; never assume a Japanese language pack/model exists.
+The UI and SDK must not depend on one speech engine. Define an engine contract supporting availability, languages, partial/final result events, cancellation and diagnostics. The current Windows adapter uses System.Speech; IPC exposes a polling snapshot while push-based event streaming is pending. Candidate engines can include Windows Speech, local Whisper-family runtimes and optional remote providers. Engine availability must be detected at runtime; never assume a Japanese language pack/model exists.
 
 ## Application SDK
 
