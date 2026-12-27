@@ -2,6 +2,7 @@ using System.IO.Pipes;
 using System.Text;
 using System.Text.Json;
 using VoiceFlow.SDK.Protocol;
+using VoiceFlow.Recognition;
 
 namespace VoiceFlow;
 
@@ -13,7 +14,11 @@ internal sealed class VoiceFlowPipeServer
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private readonly CancellationTokenSource _shutdown = new();
+    private readonly VoiceFlowRecognitionService _recognitionService;
     private Task? _serverTask;
+
+    public VoiceFlowPipeServer(VoiceFlowRecognitionService recognitionService) =>
+        _recognitionService = recognitionService;
 
     public void Start()
     {
@@ -49,11 +54,11 @@ internal sealed class VoiceFlowPipeServer
                 PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
 
             await pipe.WaitForConnectionAsync(cancellationToken);
-            await HandleClientAsync(pipe, cancellationToken);
+            await HandleClientAsync(pipe, _recognitionService, cancellationToken);
         }
     }
 
-    private static async Task HandleClientAsync(Stream pipe, CancellationToken cancellationToken)
+    private static async Task HandleClientAsync(Stream pipe, VoiceFlowRecognitionService recognitionService, CancellationToken cancellationToken)
     {
         using var requestTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         requestTimeout.CancelAfter(TimeSpan.FromSeconds(15));
@@ -86,12 +91,12 @@ internal sealed class VoiceFlowPipeServer
         if (request is null || string.IsNullOrWhiteSpace(request.RequestId))
             return;
 
-        var response = HandleRequest(request);
+        var response = await HandleRequestAsync(request, recognitionService, requestTimeout.Token);
         var json = JsonSerializer.Serialize(response, JsonOptions);
         await writer.WriteLineAsync(json.AsMemory(), requestTimeout.Token);
     }
 
-    private static VoiceFlowResponse HandleRequest(VoiceFlowRequest request)
+    private static async Task<VoiceFlowResponse> HandleRequestAsync(VoiceFlowRequest request, VoiceFlowRecognitionService recognitionService, CancellationToken cancellationToken)
     {
         if (request.Version != VoiceFlowProtocol.CurrentVersion)
         {
@@ -111,19 +116,8 @@ internal sealed class VoiceFlowPipeServer
             VoiceFlowCommands.GetStatus => new VoiceFlowResponse(
                 VoiceFlowProtocol.CurrentVersion, request.RequestId, true, Status: "host-ready;recognition-engine-unavailable"),
 
-            VoiceFlowCommands.StartTranscription => new VoiceFlowResponse(
-                VoiceFlowProtocol.CurrentVersion,
-                request.RequestId,
-                false,
-                ErrorCode: "recognition_engine_unavailable",
-                ErrorMessage: "The VoiceFlow IPC host is running, but a streaming recognition engine is not connected yet."),
-
-            VoiceFlowCommands.StopTranscription => new VoiceFlowResponse(
-                VoiceFlowProtocol.CurrentVersion,
-                request.RequestId,
-                false,
-                ErrorCode: "session_not_found",
-                ErrorMessage: "No active transcription session was found."),
+            VoiceFlowCommands.StartTranscription => await StartSessionAsync(request, recognitionService, cancellationToken),
+            VoiceFlowCommands.StopTranscription => await StopSessionAsync(request, recognitionService, cancellationToken),
 
             _ => new VoiceFlowResponse(
                 VoiceFlowProtocol.CurrentVersion,
@@ -132,5 +126,80 @@ internal sealed class VoiceFlowPipeServer
                 ErrorCode: "unknown_command",
                 ErrorMessage: "The requested VoiceFlow command is not supported.")
         };
+    }
+
+    private static async Task<VoiceFlowResponse> StartSessionAsync(
+        VoiceFlowRequest request,
+        VoiceFlowRecognitionService service,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var session = await service.StartAsync(
+                request.Language ?? "ja-JP",
+                request.Vocabulary,
+                cancellationToken);
+            return new VoiceFlowResponse(
+                VoiceFlowProtocol.CurrentVersion,
+                request.RequestId,
+                true,
+                SessionId: session.SessionId,
+                Status: "listening");
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
+        {
+            return new VoiceFlowResponse(
+                VoiceFlowProtocol.CurrentVersion,
+                request.RequestId,
+                false,
+                ErrorCode: "recognition_start_failed",
+                ErrorMessage: ex.Message);
+        }
+    }
+
+    private static async Task<VoiceFlowResponse> StopSessionAsync(
+        VoiceFlowRequest request,
+        VoiceFlowRecognitionService service,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(request.SessionId))
+        {
+            return new VoiceFlowResponse(
+                VoiceFlowProtocol.CurrentVersion,
+                request.RequestId,
+                false,
+                ErrorCode: "session_id_required",
+                ErrorMessage: "A session ID is required.");
+        }
+
+        try
+        {
+            var text = await service.StopAsync(request.SessionId, cancellationToken);
+            return new VoiceFlowResponse(
+                VoiceFlowProtocol.CurrentVersion,
+                request.RequestId,
+                true,
+                SessionId: request.SessionId,
+                Status: "completed",
+                Text: text);
+        }
+        catch (KeyNotFoundException ex)
+        {
+            return new VoiceFlowResponse(
+                VoiceFlowProtocol.CurrentVersion,
+                request.RequestId,
+                false,
+                ErrorCode: "session_not_found",
+                ErrorMessage: ex.Message);
+        }
+        catch (TimeoutException ex)
+        {
+            return new VoiceFlowResponse(
+                VoiceFlowProtocol.CurrentVersion,
+                request.RequestId,
+                false,
+                ErrorCode: "recognition_stop_timeout",
+                ErrorMessage: ex.Message);
+        }
     }
 }
