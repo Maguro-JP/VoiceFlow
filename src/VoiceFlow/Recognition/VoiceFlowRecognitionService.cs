@@ -3,11 +3,15 @@ namespace VoiceFlow.Recognition;
 public sealed class VoiceFlowRecognitionService : IAsyncDisposable
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly Func<IVoiceRecognitionEngine> _engineFactory;
     private VoiceFlowRecognitionSession? _activeSession;
+
+    public VoiceFlowRecognitionService(Func<IVoiceRecognitionEngine>? engineFactory = null) =>
+        _engineFactory = engineFactory ?? (() => new SystemSpeechRecognitionEngine());
 
     public string GetStatus()
     {
-        var engine = new SystemSpeechRecognitionEngine();
+        var engine = _engineFactory();
         return engine.IsAvailable
             ? $"host-ready;engine={engine.EngineId};languages={string.Join(",", engine.SupportedLanguages)}"
             : "host-ready;recognition-unavailable";
@@ -24,7 +28,7 @@ public sealed class VoiceFlowRecognitionService : IAsyncDisposable
             if (_activeSession is not null)
                 throw new InvalidOperationException("A transcription session is already active.");
 
-            var engine = new SystemSpeechRecognitionEngine();
+            var engine = _engineFactory();
             if (!engine.IsAvailable || !engine.SupportedLanguages.Contains(language, StringComparer.OrdinalIgnoreCase))
             {
                 await engine.DisposeAsync();
