@@ -119,6 +119,7 @@ internal sealed class VoiceFlowPipeServer
             VoiceFlowCommands.StartTranscription => await StartSessionAsync(request, recognitionService, cancellationToken),
             VoiceFlowCommands.StopTranscription => await StopSessionAsync(request, recognitionService, cancellationToken),
             VoiceFlowCommands.GetTranscriptionResult => GetTranscriptionResult(request, recognitionService),
+            VoiceFlowCommands.CancelTranscription => await CancelSessionAsync(request, recognitionService, cancellationToken),
 
             _ => new VoiceFlowResponse(
                 VoiceFlowProtocol.CurrentVersion,
@@ -168,6 +169,28 @@ internal sealed class VoiceFlowPipeServer
         {
             return new VoiceFlowResponse(VoiceFlowProtocol.CurrentVersion, request.RequestId, true,
                 SessionId: request.SessionId, Status: "listening", Text: service.GetCurrentText(request.SessionId));
+        }
+        catch (KeyNotFoundException ex)
+        {
+            return new VoiceFlowResponse(VoiceFlowProtocol.CurrentVersion, request.RequestId, false,
+                ErrorCode: "session_not_found", ErrorMessage: ex.Message);
+        }
+    }
+
+    private static async Task<VoiceFlowResponse> CancelSessionAsync(
+        VoiceFlowRequest request,
+        VoiceFlowRecognitionService service,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(request.SessionId))
+            return new VoiceFlowResponse(VoiceFlowProtocol.CurrentVersion, request.RequestId, false,
+                ErrorCode: "session_id_required", ErrorMessage: "A session ID is required.");
+
+        try
+        {
+            await service.CancelAsync(request.SessionId, cancellationToken);
+            return new VoiceFlowResponse(VoiceFlowProtocol.CurrentVersion, request.RequestId, true,
+                SessionId: request.SessionId, Status: "cancelled");
         }
         catch (KeyNotFoundException ex)
         {
