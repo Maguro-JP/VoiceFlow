@@ -19,8 +19,7 @@ public sealed class SystemSpeechRecognitionEngine : IVoiceRecognitionEngine
     public event EventHandler<RecognitionTextEventArgs>? FinalResult;
     public event EventHandler<RecognitionErrorEventArgs>? Error;
 
-    public bool IsAvailable => SpeechRecognitionEngine.InstalledRecognizers()
-        .Any(r => string.Equals(r.Culture.Name, "ja-JP", StringComparison.OrdinalIgnoreCase));
+    public bool IsAvailable => SpeechRecognitionEngine.InstalledRecognizers().Count > 0;
 
     public string EngineId => "windows-system-speech";
     public IReadOnlyList<string> SupportedLanguages => SpeechRecognitionEngine.InstalledRecognizers()
@@ -45,9 +44,10 @@ public sealed class SystemSpeechRecognitionEngine : IVoiceRecognitionEngine
 
         if (vocabulary is { Count: > 0 })
         {
-            var choices = new Choices(vocabulary.Where(v => !string.IsNullOrWhiteSpace(v)).Distinct().ToArray());
-            if (choices.ToString().Length > 0)
+            var terms = vocabulary.Where(v => !string.IsNullOrWhiteSpace(v)).Distinct().ToArray();
+            if (terms.Length > 0)
             {
+                var choices = new Choices(terms);
                 var builder = new GrammarBuilder { Culture = culture };
                 builder.Append(choices);
                 recognizer.LoadGrammar(new Grammar(builder));
