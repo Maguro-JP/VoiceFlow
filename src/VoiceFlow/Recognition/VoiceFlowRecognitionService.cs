@@ -1,0 +1,87 @@
+namespace VoiceFlow.Recognition;
+
+public sealed class VoiceFlowRecognitionService : IAsyncDisposable
+{
+    private readonly SemaphoreSlim _gate = new(1, 1);
+    private VoiceFlowRecognitionSession? _activeSession;
+
+    public async Task<VoiceFlowRecognitionSession> StartAsync(
+        string language,
+        IReadOnlyList<string>? vocabulary,
+        CancellationToken cancellationToken)
+    {
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            if (_activeSession is not null)
+                throw new InvalidOperationException("A transcription session is already active.");
+
+            var engine = new SystemSpeechRecognitionEngine();
+            if (!engine.IsAvailable || !engine.SupportedLanguages.Contains(language, StringComparer.OrdinalIgnoreCase))
+            {
+                await engine.DisposeAsync();
+                throw new InvalidOperationException($"No Windows speech recognizer is installed for {language}. Install the matching Windows speech resources or configure another engine.");
+            }
+
+            var session = new VoiceFlowRecognitionSession(engine, Guid.NewGuid().ToString("N"));
+            try
+            {
+                await session.StartAsync(language, vocabulary, cancellationToken);
+                _activeSession = session;
+                return session;
+            }
+            catch
+            {
+                await session.DisposeAsync();
+                throw;
+            }
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task<string> StopAsync(string sessionId, CancellationToken cancellationToken)
+    {
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            if (_activeSession is null || !string.Equals(_activeSession.SessionId, sessionId, StringComparison.Ordinal))
+                throw new KeyNotFoundException("The transcription session was not found.");
+
+            var session = _activeSession;
+            _activeSession = null;
+            try
+            {
+                return await session.StopAsync(cancellationToken);
+            }
+            finally
+            {
+                await session.DisposeAsync();
+            }
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await _gate.WaitAsync();
+        try
+        {
+            if (_activeSession is not null)
+            {
+                await _activeSession.DisposeAsync();
+                _activeSession = null;
+            }
+        }
+        finally
+        {
+            _gate.Release();
+            _gate.Dispose();
+        }
+    }
+}
