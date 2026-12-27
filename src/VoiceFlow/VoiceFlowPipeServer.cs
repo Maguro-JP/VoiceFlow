@@ -118,6 +118,7 @@ internal sealed class VoiceFlowPipeServer
 
             VoiceFlowCommands.StartTranscription => await StartSessionAsync(request, recognitionService, cancellationToken),
             VoiceFlowCommands.StopTranscription => await StopSessionAsync(request, recognitionService, cancellationToken),
+            VoiceFlowCommands.GetTranscriptionResult => GetTranscriptionResult(request, recognitionService),
 
             _ => new VoiceFlowResponse(
                 VoiceFlowProtocol.CurrentVersion,
@@ -154,6 +155,24 @@ internal sealed class VoiceFlowPipeServer
                 false,
                 ErrorCode: "recognition_start_failed",
                 ErrorMessage: ex.Message);
+        }
+    }
+
+    private static VoiceFlowResponse GetTranscriptionResult(VoiceFlowRequest request, VoiceFlowRecognitionService service)
+    {
+        if (string.IsNullOrWhiteSpace(request.SessionId))
+            return new VoiceFlowResponse(VoiceFlowProtocol.CurrentVersion, request.RequestId, false,
+                ErrorCode: "session_id_required", ErrorMessage: "A session ID is required.");
+
+        try
+        {
+            return new VoiceFlowResponse(VoiceFlowProtocol.CurrentVersion, request.RequestId, true,
+                SessionId: request.SessionId, Status: "listening", Text: service.GetCurrentText(request.SessionId));
+        }
+        catch (KeyNotFoundException ex)
+        {
+            return new VoiceFlowResponse(VoiceFlowProtocol.CurrentVersion, request.RequestId, false,
+                ErrorCode: "session_not_found", ErrorMessage: ex.Message);
         }
     }
 
