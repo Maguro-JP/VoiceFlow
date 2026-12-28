@@ -36,7 +36,7 @@ Windows does not provide one universal API for adding a native menu item to ever
 - [x] Initial local Whisper backend (CPU, stop-to-transcribe; model must be installed manually)
 - [x] Explicit resumable Whisper small-model download with SHA-256 verification (no automatic download)
 - [ ] Model catalog UI, model selection and storage management
-- [ ] Tray resident mode and global shortcut
+- [x] Windows tray resident mode and Ctrl+Shift+Space global shortcut (code implemented; runtime unverified)
 - [ ] UI Automation target capture and safe text insertion
 - [ ] Native context-menu adapters for individually verified applications
 - [ ] AtelIer and other first-party SDK integrations
