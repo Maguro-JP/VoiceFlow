@@ -1,10 +1,11 @@
 using VoiceFlow.SDK;
 
 using var cancellation = new CancellationTokenSource();
+var stopSignal = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
 Console.CancelKeyPress += (_, eventArgs) =>
 {
     eventArgs.Cancel = true;
-    cancellation.Cancel();
+    stopSignal.TrySetResult(false);
 };
 
 var client = new VoiceFlowClient();
@@ -46,20 +47,17 @@ var pollTask = Task.Run(async () =>
     }
 }, cancellation.Token);
 
-var stopRequested = false;
-try
+_ = Task.Run(() =>
 {
-    await Task.Run(Console.ReadLine, cancellation.Token);
-    stopRequested = !cancellation.IsCancellationRequested;
-}
-catch (OperationCanceledException)
-{
-    // Ctrl+C requests cancellation below.
-}
+    Console.ReadLine();
+    stopSignal.TrySetResult(true);
+});
 
+var stopRequested = await stopSignal.Task;
 if (stopRequested)
 {
     var stopped = await client.StopTranscriptionAsync(sessionId, CancellationToken.None);
+    cancellation.Cancel();
     if (!stopped.Success)
     {
         Console.Error.WriteLine(stopped.ErrorMessage ?? "Could not finalize transcription.");
@@ -72,6 +70,7 @@ if (stopRequested)
 }
 else
 {
+    cancellation.Cancel();
     await client.CancelTranscriptionAsync(sessionId, CancellationToken.None);
     Console.WriteLine();
     Console.WriteLine("Transcription cancelled.");
