@@ -6,7 +6,7 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <AssemblyName>VoiceFlow</AssemblyName><RootNamespace>VoiceFlow</RootNamespace>
   </PropertyGroup>
-  <ItemGroup><PackageReference Include="System.Speech" Version="8.0.0" /></ItemGroup>
+  <ItemGroup>\n    <PackageReference Include="System.Speech" Version="8.0.0" />\n    <PackageReference Include="Whisper.net" Version="1.9.6" />\n    <PackageReference Include="Whisper.net.Runtime" Version="1.9.6" />\n    <PackageReference Include="NAudio" Version="2.2.1" />\n  </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\VoiceFlow.SDK\VoiceFlow.SDK.csproj" />
   </ItemGroup>
