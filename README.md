@@ -34,7 +34,7 @@ Windows does not provide one universal API for adding a native menu item to ever
 - [x] Explicit transcription cancellation through SDK IPC
 - [ ] Persistent push/event streaming over SDK IPC
 - [x] Initial local Whisper backend (CPU, stop-to-transcribe; model must be installed manually)
-- [ ] Runtime model management, checksum verification and resumable downloads
+- [x] Explicit resumable Whisper small-model download with SHA-256 verification (no automatic download)\n- [ ] Model catalog UI, model selection and storage management
 - [ ] Tray resident mode and global shortcut
 - [ ] UI Automation target capture and safe text insertion
 - [ ] Native context-menu adapters for individually verified applications
@@ -64,6 +64,6 @@ Default model location:
 
 `%LOCALAPPDATA%\MaguroJP\VoiceFlow\models\ggml-small.bin`
 
-Alternatively set `VOICEFLOW_WHISPER_MODEL_PATH` to an existing GGML model file. Set `VOICEFLOW_ENGINE=whisper` to require Whisper, or `VOICEFLOW_ENGINE=windows` to force the Windows Speech adapter. If no model is installed and no engine is forced, VoiceFlow falls back to Windows Speech.
+The host also includes an explicit `WhisperModelManager.DownloadSmallModelAsync` operation for the pinned upstream small model. It resumes partial downloads and verifies SHA-256 before installing; it is not called automatically. Alternatively set `VOICEFLOW_WHISPER_MODEL_PATH` to an existing GGML model file. Set `VOICEFLOW_ENGINE=whisper` to require Whisper, or `VOICEFLOW_ENGINE=windows` to force the Windows Speech adapter. If no model is installed and no engine is forced, VoiceFlow falls back to Windows Speech.
 
 The current Whisper adapter is stop-to-transcribe, not true live partial recognition. Captured audio is written to a temporary local WAV file and deleted after processing or cancellation. The bundled CPU runtime requires Windows 11 / Windows Server 2022 or later, AVX/AVX2/FMA/F16C support on x64, and the Microsoft Visual C++ 2022 Redistributable. Model acquisition, checksum verification, resumable downloads, device selection, and live chunked inference remain follow-up work.
