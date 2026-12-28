@@ -291,9 +291,8 @@ As of the current feature branch review:
 - Tray resident mode and Ctrl+Shift+Space hotkey registration logic.
 
 ### Not implemented
-- Recording overlay and polished Settings UI.
-- UI Automation target capture and target revalidation.
-- Safe insertion and clipboard preservation.
+- Safe external text insertion and clipboard preservation.
+- Polished Settings UI.
 - Persistent push/event streaming.
 - Model catalog, model selection, and storage management UI.
 - Live chunked recognition, VAD, GPU acceleration.
@@ -315,15 +314,14 @@ As of the current feature branch review:
 ## 12. Delivery priorities
 
 1. Reconcile and test current host/engine/IPC lifecycle; establish a reproducible Windows build.
-2. Deliver recording overlay and Settings foundation.
-3. Implement UI Automation target snapshot, protected-field rejection, and revalidation.
-4. Implement safe insertion with selection/caret preservation and clipboard race handling.
-5. Verify global mode against the Windows application test matrix.
-6. Complete SDK event/session ergonomics and integrate AtelIer as the first-party reference app.
-7. Roll out the same adapter pattern to MovieMaker and Designer applications.
-8. Add individually verified context-menu adapters where the target app supports them.
-9. Build model catalog/management and improve low-latency streaming.
-10. Design and implement Android and iOS clients under their native platform constraints.
+2. Implement safe insertion with selection/caret preservation and clipboard race handling.
+3. Verify UI Automation capture/revalidation and the global workflow against the Windows application test matrix.
+4. Deliver polished Settings and refine the recording overlay from real-machine feedback.
+5. Complete SDK event/session ergonomics and integrate AtelIer as the first-party reference app.
+6. Roll out the same adapter pattern to MovieMaker and Designer applications.
+7. Add individually verified context-menu adapters where the target app supports them.
+8. Build model catalog/management and improve low-latency streaming.
+9. Design and implement Android and iOS clients under their native platform constraints.
 
 ## 13. Decision log
 
