@@ -1,12 +1,21 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <OutputType>WinExe</OutputType><TargetFramework>net8.0-windows</TargetFramework>
-    <UseWPF>true</UseWPF><UseWindowsForms>true</UseWindowsForms>
-    <Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <AssemblyName>VoiceFlow</AssemblyName><RootNamespace>VoiceFlow</RootNamespace>
+    <AssemblyName>VoiceFlow</AssemblyName>
+    <RootNamespace>VoiceFlow</RootNamespace>
   </PropertyGroup>
-  <ItemGroup>\n    <PackageReference Include="System.Speech" Version="8.0.0" />\n    <PackageReference Include="Whisper.net" Version="1.9.6" />\n    <PackageReference Include="Whisper.net.Runtime" Version="1.9.6" />\n    <PackageReference Include="NAudio" Version="2.2.1" />\n  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="System.Speech" Version="8.0.0" />
+    <PackageReference Include="Whisper.net" Version="1.9.6" />
+    <PackageReference Include="Whisper.net.Runtime" Version="1.9.6" />
+    <PackageReference Include="NAudio" Version="2.2.1" />
+  </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\VoiceFlow.SDK\VoiceFlow.SDK.csproj" />
   </ItemGroup>
