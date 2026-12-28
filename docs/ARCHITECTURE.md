@@ -1,62 +1,101 @@
 # VoiceFlow Architecture
 
-## Product direction
+The normative product and technical decisions are maintained in [PRODUCT_SPEC.md](PRODUCT_SPEC.md). This document describes the implementation boundaries and runtime data flow. When this document conflicts with the product specification, update both and treat the product specification as the source of truth.
 
-VoiceFlow is a local-first voice input platform, not only a standalone dictation window. It has one reusable recognition core and multiple platform/application adapters.
+## Component boundaries
 
-## Product layers
+```text
+                 +---------------------------+
+                 |     Application Clients   |
+                 | AtelIer / MovieMaker / ...|
+                 +-------------+-------------+
+                               | .NET SDK
+                               | versioned local IPC
++------------------------------v-------------------------------+
+|                       Windows Host                            |
+|  Tray / Hotkey / Overlay / Settings / UIA Target / Insertion   |
+|                              |                                |
+|                       Recognition Service                     |
+|                              |                                |
+|              IVoiceRecognitionEngine                          |
+|                  /                    \                       |
+|        System.Speech                 Whisper.net               |
+|        Windows resources             local GGML model          |
++---------------------------------------------------------------+
+```
 
-1. **VoiceFlow Core** — recognition orchestration, engine selection, language/model configuration, normalization, punctuation, vocabulary and command routing.
-2. **Windows Host** — tray lifecycle, global shortcut, recording overlay, UI Automation target inspection, text insertion and local IPC server.
-3. **SDK / IPC** — versioned request/response protocol so first-party and third-party applications can invoke the host without embedding an ASR engine.
-4. **Application adapters** — native integration in AtelIer, MovieMaker, FashionDesigner, CharacterDesigner, 3DDesigner and AIStudio.
-5. **Mobile clients** — Android IME and iOS custom keyboard/app-extension strategy; platform-specific permission and lifecycle handling.
+## Responsibilities
 
-## Windows input strategy
+### VoiceFlow Core
+- Engine contract, engine selection/capability checks, and session lifecycle.
+- Language and vocabulary configuration.
+- Transcript segments, finalization, cancellation, and structured errors.
+- Normalization and diagnostics, without WPF or target-window dependencies.
 
-Windows does not expose a supported universal extension point for inserting a custom command into every application's native text-field context menu. VoiceFlow therefore offers:
-- a Windows notification-area command and Ctrl+Shift+Space global hotkey as the universal host entry points (implemented; registration and lifecycle still require Windows runtime verification);
-- UI Automation inspection to identify editable targets and reject password/protected controls;
-- direct text insertion when the target exposes a supported automation pattern;
-- a clipboard-preserving paste fallback only when direct insertion is unavailable;
-- optional per-application adapters for native context-menu integration where an application supports it.
+### Windows Host
+- WPF shell, tray lifecycle, global hotkey, overlay, settings.
+- Microphone capture state and user-visible lifecycle.
+- UI Automation target snapshot and revalidation.
+- Safe insertion, clipboard preservation, and fallback to manual copy.
+- Named-pipe server and local security policy.
 
-Do not claim native context-menu support for an application until it has passed a real integration test. Preserve the original target identity and selection/caret before opening the overlay, then revalidate the target before insertion. If focus or target identity cannot be verified, show the transcript for manual copy rather than typing into an unrelated window.
+### SDK / IPC
+- Versioned request/response contract.
+- Ping/status/start/poll/stop/cancel in the initial implementation.
+- Structured session IDs and errors.
+- Polling is current; push/event streaming is planned.
+- No audio is sent through IPC unless a future, separately specified feature explicitly requires it.
+
+### Application adapters
+- A thin SDK adapter inside each app.
+- The app owns its microphone button, transcript preview, domain vocabulary, and destination field.
+- Embedded mode returns text as data and never sends global keystrokes to a foreground control.
+- Integrate AtelIer first, then MovieMaker and Designer applications.
+
+## Recognition engine flow
+
+1. Host checks engine availability and prerequisites.
+2. Recognition service creates one active session and starts capture.
+3. Engine emits provisional transcript updates where supported.
+4. Stop finalizes the session; cancel discards it.
+5. Service returns a stable final transcript or a structured failure.
+
+Current local engines:
+- **System.Speech:** depends on installed Windows speech recognition resources for the requested language.
+- **Whisper.net / whisper.cpp CPU:** captures 16 kHz mono audio into a temporary local WAV and runs inference after stop. It is stop-to-transcribe, not true live streaming. The small model is installed only through an explicit download operation and SHA-256 is checked before installation.
+
+Engine selection must be observable and fail with actionable diagnostics. Do not silently switch to a cloud engine. The bundled Whisper runtime has stricter OS/CPU/VC++ prerequisites than the WPF host; detect them rather than assuming every Windows host can load it.
+
+## Global target and insertion flow
+
+1. Capture the original foreground process/window and UIA element identity before presenting the overlay.
+2. Record supported edit patterns, password/protected state, and selection/caret metadata where exposed.
+3. Reject password fields, readonly/protected controls, secure desktop, and unsupported integrity boundaries.
+4. After transcription, reacquire and revalidate the original target. Never trust the overlay's current foreground focus.
+5. Prefer an insertion method that preserves existing text and selection semantics.
+6. Use clipboard/paste fallback only when target identity and clipboard restoration can be made safe.
+7. If any step is uncertain, do not type. Present the transcript for manual copy.
+
+A UIA ValuePattern write that replaces an entire field is not a valid substitute for inserting at the caret. SendInput is not a universal or security-boundary bypass.
+
+## Windows context-menu constraint
+
+There is no supported universal Windows extension point that inserts a VoiceFlow command into every third-party text-field context menu. The universal entry points are tray and global hotkey. Native context-menu support is a separate adapter per application and is claimed only after a real application test. Do not use a generic Explorer shell verb as evidence of text-field integration.
 
 ## IPC and security
 
-- Local machine only; no network listener by default.
-- Use a named pipe with a stable product-specific name and restrictive Windows ACLs in the host implementation.
-- Version every protocol message.
-- Validate command names, payload sizes and session IDs.
-- Never capture or insert into password fields, secure desktop, elevated processes across unsupported integrity boundaries, or controls identified as protected.
-- No telemetry by default. Audio remains local unless the user explicitly configures a remote engine.
-- Keep microphone capture state visible and provide immediate cancellation.
+- Named pipe only; no network listener by default.
+- Restrictive pipe ACLs and local-user/process authorization.
+- Version every message and validate payload size, command, request/session ID, and state transition.
+- No transcript/audio logging by default.
+- Explicit microphone activation, visible capture state, and immediate cancellation.
+- Temporary audio files are local, access-restricted, and cleaned up on success, failure, and cancellation.
+- Unsupported or ambiguous insertion paths fail closed.
 
-## Recognition engine abstraction
+## Platform expansion
 
-The UI and SDK must not depend on one speech engine. Define an engine contract supporting availability, languages, partial/final result events, cancellation and diagnostics. The recognition service receives an engine factory so backends can be replaced and fakes can be injected for tests. The host now includes two local adapters: Windows System.Speech and a Whisper.net/whisper.cpp CPU backend. The default factory prefers Whisper when a model is present and otherwise falls back to Windows Speech; VOICEFLOW_ENGINE=whisper or windows can force a backend. Whisper captures 16 kHz mono PCM into a temporary local WAV file and deletes it after processing or cancellation. Inference currently runs on stop, so segment events are emitted during post-capture processing rather than true live streaming. The bundled CPU runtime requires Windows 11 / Windows Server 2022 or later, AVX/AVX2/FMA/F16C support on x64, and the Microsoft Visual C++ 2022 Redistributable. The default model path is %LOCALAPPDATA%\MaguroJP\VoiceFlow\models\ggml-small.bin; VOICEFLOW_WHISPER_MODEL_PATH overrides it. An explicit small-model download service supports resumable transfers and SHA-256 verification; it is only run when an application explicitly calls it. No model is downloaded automatically. IPC exposes a polling snapshot while push-based event streaming is pending. Engine availability must be detected at runtime; never assume a Japanese language pack/model exists.
+Android and iOS are independent native clients. Reuse platform-neutral session, transcript, engine, and SDK concepts. Do not port Windows UI Automation, Win32 hotkeys, or named pipes as if they were cross-platform abstractions. Android IME and iOS custom-keyboard/app workflows require platform-specific permission and lifecycle designs.
 
-## Application SDK
+## Verification discipline
 
-Applications should be able to:
-- check whether the VoiceFlow host is available;
-- start a transcription session with language and vocabulary hints;
-- receive partial/final text and structured errors;
-- cancel a session;
-- choose whether the result is inserted by the host or returned to the calling app.
-
-SDK calls must not silently insert text into an unrelated foreground control. App-integrated mode returns text to the caller; global mode targets the captured external control.
-
-## Delivery phases
-
-- Phase 1: protocol and SDK contract, Windows host service foundation.
-- Phase 2: stable local recognition engine abstraction and Windows service lifecycle.
-- Phase 3: global shortcut, tray, target capture and safe text insertion.
-- Phase 4: app SDK integration, starting with AtelIer and then other first-party apps.
-- Phase 5: verified per-app context-menu adapters and browser integration.
-- Phase 6: Android and iOS clients.
-
-## Verification gates
-
-Track implementation, build verification, runtime verification and per-application integration separately. A successful compile is not proof of microphone availability, recognition quality, text insertion correctness or native context-menu support.
+Keep implementation, build verification, automated tests, runtime verification, and per-app integration verification separate. A compile does not prove microphone availability, recognition accuracy, safe insertion, or context-menu compatibility. See [PRODUCT_SPEC.md](PRODUCT_SPEC.md) for the required test matrix and release gates.
