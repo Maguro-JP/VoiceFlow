@@ -63,7 +63,7 @@ public partial class RecordingOverlayWindow : Window
         StopButton.Visibility = Visibility.Collapsed;
         CancelButton.Visibility = Visibility.Collapsed;
         PasteButton.Visibility = canPaste ? Visibility.Visible : Visibility.Collapsed;
-        CopyButton.Visibility = Visibility.Visible;
+        CopyButton.Visibility = string.IsNullOrWhiteSpace(transcript) ? Visibility.Collapsed : Visibility.Visible;
         CloseButton.Visibility = Visibility.Visible;
     }
 
