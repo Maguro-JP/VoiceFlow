@@ -292,9 +292,11 @@ As of the current feature branch review:
 - Compact non-activating recording overlay with listening, finalizing, stop, cancel, and transcript states.
 - Initial UI Automation target capture through focused-element ancestors, without reading input contents.
 - Password/disabled/known-read-only rejection and process/window/runtime-ID revalidation after transcription.
+- Conservative synchronous WM_PASTE insertion for a whitelist of native Win32 Edit/RichEdit classes, with clipboard backup and sequence-number checks before restoration. Unsupported controls remain copy-only.
 
 ### Not implemented
-- Safe external text insertion and clipboard preservation.
+- Generalized external text insertion for browser/Electron/WPF/WinUI/custom controls.
+- Caret/selection capture and restoration for non-native controls.
 - Polished Settings UI.
 - Persistent push/event streaming.
 - Model catalog, model selection, and storage management UI.
@@ -312,15 +314,16 @@ As of the current feature branch review:
 - Whisper native runtime loading and Japanese recognition accuracy.
 - Model download/resume behavior against real network interruptions.
 - UI Automation target capture/revalidation (code implemented, runtime and per-app compatibility unverified).
-- Safe external insertion and clipboard preservation (not implemented).
+- Generalized external insertion for browser/Electron/custom controls and non-native caret/selection handling (not implemented).
 - Any named application integration.
 
 ## 12. Delivery priorities
 
 1. Reconcile and test current host/engine/IPC lifecycle; establish a reproducible Windows build.
-2. Implement safe insertion with selection/caret preservation and clipboard race handling.
-3. Verify UI Automation capture/revalidation and the global workflow against the Windows application test matrix.
-4. Deliver polished Settings and refine the recording overlay from real-machine feedback.
+2. Verify native Edit/RichEdit paste and clipboard restoration on real Windows controls.
+3. Expand safe insertion to browser/Electron/custom controls only when target identity, caret/selection semantics, and clipboard behavior can be proven; otherwise retain copy-only fallback.
+4. Verify UI Automation capture/revalidation and the global workflow against the Windows application test matrix.
+5. Deliver polished Settings and refine the recording overlay from real-machine feedback.
 5. Complete SDK event/session ergonomics and integrate AtelIer as the first-party reference app.
 6. Roll out the same adapter pattern to MovieMaker and Designer applications.
 7. Add individually verified context-menu adapters where the target app supports them.
