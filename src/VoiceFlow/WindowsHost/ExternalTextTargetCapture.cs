@@ -136,6 +136,14 @@ public static class ExternalTextTargetCapture
             var focused = search.Element;
             var current = focused.Current;
 
+            if (current.IsPassword || !current.IsEnabled)
+            {
+                reason = current.IsPassword
+                    ? "入力欄が保護対象に変わりました。"
+                    : "入力欄が無効化されました。";
+                return false;
+            }
+
             if (current.ProcessId != snapshot.ProcessId)
             {
                 reason = "入力先アプリケーションが変わりました。";
