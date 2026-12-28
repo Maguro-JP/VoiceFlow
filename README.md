@@ -21,6 +21,7 @@ VoiceFlow is a local-first, Windows-first voice input platform. It is designed t
 
 - `src/VoiceFlow` — Windows WPF host and recognition implementation.
 - `src/VoiceFlow.SDK` — .NET SDK and versioned local IPC contract.
+- `samples/VoiceFlow.SDK.Sample` — runnable console example for embedded SDK start/poll/stop/cancel flow.
 - `docs/PRODUCT_SPEC.md` — consolidated product and technical specification.
 - `docs/ARCHITECTURE.md` — implementation architecture.
 - `docs/SDK_INTEGRATION.md` — application integration guide.
