@@ -137,12 +137,14 @@ public sealed class WhisperRecognitionEngine : IVoiceRecognitionEngine
                     continue;
 
                 segments.Add(text);
-                PartialResult?.Invoke(this, new RecognitionTextEventArgs(text, 1f));
+                var separator = _language is "ja" or "zh" or "ko" ? "" : " ";
+                PartialResult?.Invoke(this, new RecognitionTextEventArgs(string.Join(separator, segments), 0f));
             }
 
-            var transcript = string.Join("", segments);
+            var finalSeparator = _language is "ja" or "zh" or "ko" ? "" : " ";
+            var transcript = string.Join(finalSeparator, segments);
             if (!string.IsNullOrWhiteSpace(transcript))
-                FinalResult?.Invoke(this, new RecognitionTextEventArgs(transcript, 1f));
+                FinalResult?.Invoke(this, new RecognitionTextEventArgs(transcript, 0f));
 
             return transcript;
         }
