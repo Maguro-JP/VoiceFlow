@@ -10,7 +10,9 @@ public partial class MainWindow : Window
 
     public MainWindow() => InitializeComponent();
 
-    private async void MicButton_Click(object sender, RoutedEventArgs e)
+    private async void MicButton_Click(object sender, RoutedEventArgs e) => await ToggleRecognitionAsync();
+
+    public async Task ToggleRecognitionAsync()
     {
         var service = ((App)Application.Current).RecognitionService;
         if (service is null)
@@ -77,6 +79,15 @@ public partial class MainWindow : Window
             TranscriptText.Text = _transcript;
             InsertButton.IsEnabled = true;
         });
+
+    private void Window_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
+    {
+        if (!((App)Application.Current).IsExiting)
+        {
+            e.Cancel = true;
+            Hide();
+        }
+    }
 
     private void InsertButton_Click(object sender, RoutedEventArgs e)
     {
