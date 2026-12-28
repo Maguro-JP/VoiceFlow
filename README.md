@@ -36,7 +36,7 @@ VoiceFlow is a local-first, Windows-first voice input platform. It is designed t
 - Explicit resumable Whisper small-model download with SHA-256 verification; no automatic download.
 - Tray resident mode and Ctrl+Shift+Space global shortcut registration logic.
 
-**Not implemented:** recording overlay, polished Settings, UI Automation target capture/revalidation, safe external text insertion, push-based IPC streaming, model catalog/selection UI, live chunked inference/VAD, GPU acceleration, per-app context-menu adapters, first-party app integrations, Android/iOS clients, and release packaging.
+**Implemented in code, not build/runtime verified:** compact non-activating recording overlay with stop/cancel/processing states; UI Automation capture of focused text-control identity and password/read-only rejection; process/window/runtime-ID revalidation after transcription. **Not implemented:** safe external text insertion, polished Settings, push-based IPC streaming, model catalog/selection UI, live chunked inference/VAD, GPU acceleration, per-app context-menu adapters, first-party app integrations, Android/iOS clients, and release packaging.
 
 **Not verified:** clean Windows build, host runtime lifecycle, microphone capture, Whisper native runtime and Japanese accuracy, model-download interruption recovery, or application integration. The current development environment does not have the .NET SDK, so code presence must not be reported as a successful build.
 
