@@ -1,11 +1,13 @@
 using System.Windows;
 using VoiceFlow.Recognition;
+using VoiceFlow.WindowsHost;
 
 namespace VoiceFlow;
 
 public partial class MainWindow : Window
 {
     private VoiceFlowRecognitionSession? _session;
+    private RecordingOverlayWindow? _overlay;
     private string _transcript = "";
     private bool _toggleInProgress;
 
@@ -21,7 +23,10 @@ public partial class MainWindow : Window
         _toggleInProgress = true;
         try
         {
-            await ToggleRecognitionCoreAsync();
+            if (_session is null)
+                await StartRecognitionAsync();
+            else
+                await StopRecognitionAsync();
         }
         finally
         {
@@ -29,36 +34,11 @@ public partial class MainWindow : Window
         }
     }
 
-    private async Task ToggleRecognitionCoreAsync()
+    private async Task StartRecognitionAsync()
     {
         var service = ((App)Application.Current).RecognitionService;
         if (service is null)
             return;
-
-        if (_session is not null)
-        {
-            StatusText.Text = "認識を確定しています…";
-            MicButton.IsEnabled = false;
-            try
-            {
-                _transcript = await service.StopAsync(_session.SessionId, CancellationToken.None);
-                TranscriptText.Text = string.IsNullOrWhiteSpace(_transcript) ? "音声を認識できませんでした。" : _transcript;
-                InsertButton.IsEnabled = !string.IsNullOrWhiteSpace(_transcript);
-                StatusText.Text = "音声入力が終了しました";
-                _session = null;
-                MicButton.Content = "🎙";
-            }
-            catch (Exception ex)
-            {
-                StatusText.Text = "音声認識を停止できませんでした";
-                MessageBox.Show(ex.Message, "VoiceFlow", MessageBoxButton.OK, MessageBoxImage.Warning);
-            }
-            finally
-            {
-                MicButton.IsEnabled = true;
-            }
-            return;
-        }
 
         try
         {
@@ -70,32 +50,129 @@ public partial class MainWindow : Window
             _session.PartialResult += Session_PartialResult;
             _session.FinalResult += Session_FinalResult;
             MicButton.Content = "■";
+            MicHint.Text = "停止して確定";
             StatusText.Text = "聞き取り中… 話し終えたら停止してください";
+            ShowRecordingOverlay();
         }
         catch (Exception ex)
         {
             _session = null;
             MicButton.Content = "🎙";
+            MicHint.Text = "クリックして話す";
             StatusText.Text = "音声認識を開始できません";
             MessageBox.Show(ex.Message, "VoiceFlow", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 
-    private void Session_PartialResult(object? sender, RecognitionTextEventArgs e) =>
-        Dispatcher.Invoke(() =>
-        {
-            TranscriptText.Text = string.IsNullOrWhiteSpace(_transcript)
-                ? e.Text
-                : $"{_transcript} {e.Text}";
-        });
+    private async Task StopRecognitionAsync()
+    {
+        var service = ((App)Application.Current).RecognitionService;
+        if (service is null || _session is null)
+            return;
 
-    private void Session_FinalResult(object? sender, RecognitionTextEventArgs e) =>
+        var session = _session;
+        StatusText.Text = "認識結果を確定しています…";
+        MicButton.IsEnabled = false;
+        _overlay?.SetProcessing(_transcript);
+        try
+        {
+            _transcript = await service.StopAsync(session.SessionId, CancellationToken.None);
+            TranscriptText.Text = string.IsNullOrWhiteSpace(_transcript) ? "音声を認識できませんでした。" : _transcript;
+            InsertButton.IsEnabled = !string.IsNullOrWhiteSpace(_transcript);
+            StatusText.Text = "音声入力が終了しました";
+            MicButton.Content = "🎙";
+            MicHint.Text = "クリックして話す";
+            HideRecordingOverlay();
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = "音声認識を停止できませんでした";
+            HideRecordingOverlay();
+            MessageBox.Show(ex.Message, "VoiceFlow", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        finally
+        {
+            _session.PartialResult -= Session_PartialResult;
+            _session.FinalResult -= Session_FinalResult;
+            _session = null;
+            MicButton.IsEnabled = true;
+        }
+    }
+
+    private async Task CancelRecognitionAsync()
+    {
+        var service = ((App)Application.Current).RecognitionService;
+        if (service is null || _session is null)
+            return;
+
+        var session = _session;
+        _session = null;
+        session.PartialResult -= Session_PartialResult;
+        session.FinalResult -= Session_FinalResult;
+        try
+        {
+            await service.CancelAsync(session.SessionId, CancellationToken.None);
+            _transcript = "";
+            TranscriptText.Text = "音声入力をキャンセルしました。";
+            InsertButton.IsEnabled = false;
+            StatusText.Text = "音声入力をキャンセルしました";
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = "キャンセルできませんでした";
+            MessageBox.Show(ex.Message, "VoiceFlow", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        finally
+        {
+            MicButton.Content = "🎙";
+            MicHint.Text = "クリックして話す";
+            MicButton.IsEnabled = true;
+            HideRecordingOverlay();
+        }
+    }
+
+    private void ShowRecordingOverlay()
+    {
+        _overlay ??= new RecordingOverlayWindow();
+        _overlay.StopRequested -= Overlay_StopRequested;
+        _overlay.CancelRequested -= Overlay_CancelRequested;
+        _overlay.StopRequested += Overlay_StopRequested;
+        _overlay.CancelRequested += Overlay_CancelRequested;
+        _overlay.SetListening();
+        if (!_overlay.IsVisible)
+            _overlay.Show();
+    }
+
+    private void HideRecordingOverlay()
+    {
+        if (_overlay is null)
+            return;
+        _overlay.Hide();
+    }
+
+    private async void Overlay_StopRequested(object? sender, EventArgs e) => await ToggleRecognitionAsync();
+    private async void Overlay_CancelRequested(object? sender, EventArgs e) => await CancelRecognitionAsync();
+
+    private void Session_PartialResult(object? sender, RecognitionTextEventArgs e)
+    {
         Dispatcher.Invoke(() =>
         {
-            _transcript = _session?.GetCurrentText() ?? e.Text;
+            var text = e.Text;
+            TranscriptText.Text = text;
+            _overlay?.UpdateTranscript(text);
+        });
+    }
+
+    private void Session_FinalResult(object? sender, RecognitionTextEventArgs e)
+    {
+        Dispatcher.Invoke(() =>
+        {
+            _transcript = e.Text;
             TranscriptText.Text = _transcript;
+            _overlay?.UpdateTranscript(_transcript);
             InsertButton.IsEnabled = true;
         });
+    }
 
     private void Window_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
