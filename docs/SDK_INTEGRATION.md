@@ -90,3 +90,9 @@ The sample is illustrative: production apps must handle cancellation, host disco
 ## First-party rollout
 
 AtelIer is the reference integration. Validate the SDK contract and app UX there before rolling the same thin adapter pattern into MovieMaker and the Designer applications. Track implementation, build, runtime, and app-integration verification separately.
+
+## Runnable sample
+
+A minimal console client is available at [`samples/VoiceFlow.SDK.Sample`](../samples/VoiceFlow.SDK.Sample/README.md). It demonstrates host discovery, Japanese transcription start, interim-result polling, finalization on Enter, and cancellation on Ctrl+C.
+
+The sample is an integration reference, not proof of successful runtime behavior. It must be built and exercised on Windows with the VoiceFlow host and a configured recognition engine.
