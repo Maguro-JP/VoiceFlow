@@ -26,7 +26,8 @@ Never promote a status without corresponding evidence.
 | Tray and Ctrl+Shift+Space hotkey | Implemented | Windows lifecycle/hotkey conflict unverified |
 | Recording overlay | Implemented in code | Build/runtime/UX verification unverified |
 | UIA target capture/revalidation | Initial implementation in code | Build/runtime and app compatibility unverified |
-| Safe insertion and clipboard preservation | Not implemented | — |
+| Native Edit/RichEdit paste adapter | Implemented in code | Build/runtime/clipboard-race verification unverified |
+| Generalized insertion for browser/Electron/custom controls | Not implemented | — |
 | Settings UI | Not implemented | — |
 | Push/event IPC streaming | Not implemented | — |
 | Model catalog and management UI | Not implemented | — |
@@ -43,7 +44,7 @@ The current development environment has no .NET SDK, so a successful build has n
 | 0 | Stabilize current host, engines, IPC and lifecycle | Reproducible clean Windows build; session, cancellation, shutdown, and disposal tests pass |
 | 1 | Complete and verify recording overlay; build Settings foundation | Clean build; visible listening/finalizing/cancel states; system theme behavior; accessible keyboard interaction |
 | 2 | Verify UI Automation target capture | Process/window/element snapshot, protected-field rejection, and target revalidation tests pass on real apps |
-| 3 | Safe external insertion | Caret/selection preservation, no whole-field overwrite, clipboard race handling, fail-closed fallback |
+| 3 | Expand safe external insertion | Verify native Edit/RichEdit paste and clipboard restoration; add other control adapters only with proven caret/selection and focus semantics; fail closed elsewhere |
 | 4 | Global Windows compatibility | Manual test matrix passes for Notepad, browser, Electron/chat, rich text, multiline, focus changes, and security boundaries |
 | 5 | SDK ergonomics and AtelIer integration | AtelIer receives transcript data via SDK; no global keystroke injection; runtime verified |
 | 6 | MovieMaker and Designer integrations | Each app has a tested adapter, vocabulary mapping, and UX states |
