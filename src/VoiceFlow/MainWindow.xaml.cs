@@ -91,19 +91,26 @@ public partial class MainWindow : Window
 
             TranscriptText.Text = string.IsNullOrWhiteSpace(_transcript) ? "音声を認識できませんでした。" : _transcript;
             InsertButton.IsEnabled = !string.IsNullOrWhiteSpace(_transcript);
-            StatusText.Text = _targetSnapshot is null
-                ? "入力先未特定。認識結果をコピーして利用してください。"
-                : targetStillFocused
-                    ? "入力先を再確認しました。現在はコピーで利用できます。"
-                    : $"入力先を再確認できません: {targetReason}";
+            var canPaste = _targetSnapshot is not null && targetStillFocused && _targetSnapshot.CanSafelyInsert;
+            var completionMessage = _targetSnapshot is null
+                ? "入力先未特定。認識結果をコピーしてください。"
+                : !targetStillFocused
+                    ? $"入力先を再確認できません: {targetReason}"
+                    : canPaste
+                        ? $"入力先確認済み: {_targetSnapshot.ProcessName} / {_targetSnapshot.WindowClassName}"
+                        : "入力先は確認できましたが、このコントロールへの直接挿入は未対応です。コピーしてください。";
+            StatusText.Text = canPaste
+                ? "認識が完了しました。入力先へ挿入するかコピーできます。"
+                : "認識が完了しました。コピーして利用してください。";
             MicButton.Content = "🎙";
             MicHint.Text = "クリックして話す";
-            HideRecordingOverlay();
+            _overlay?.SetCompleted(_transcript, canPaste, completionMessage);
         }
         catch (Exception ex)
         {
             StatusText.Text = "音声認識を停止できませんでした";
             HideRecordingOverlay();
+            _targetSnapshot = null;
             MessageBox.Show(ex.Message, "VoiceFlow", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
         finally
@@ -111,7 +118,6 @@ public partial class MainWindow : Window
             session.PartialResult -= Session_PartialResult;
             session.FinalResult -= Session_FinalResult;
             _session = null;
-            _targetSnapshot = null;
             MicButton.IsEnabled = true;
         }
     }
@@ -154,8 +160,14 @@ public partial class MainWindow : Window
         _overlay ??= new RecordingOverlayWindow();
         _overlay.StopRequested -= Overlay_StopRequested;
         _overlay.CancelRequested -= Overlay_CancelRequested;
+        _overlay.PasteRequested -= Overlay_PasteRequested;
+        _overlay.CopyRequested -= Overlay_CopyRequested;
+        _overlay.CloseRequested -= Overlay_CloseRequested;
         _overlay.StopRequested += Overlay_StopRequested;
         _overlay.CancelRequested += Overlay_CancelRequested;
+        _overlay.PasteRequested += Overlay_PasteRequested;
+        _overlay.CopyRequested += Overlay_CopyRequested;
+        _overlay.CloseRequested += Overlay_CloseRequested;
         var targetLabel = _targetSnapshot is null
             ? $"{_targetCaptureMessage} · コピーして利用できます"
             : $"入力先: {_targetSnapshot.ProcessName} / {_targetSnapshot.ControlTypeName}";
@@ -174,6 +186,38 @@ public partial class MainWindow : Window
 
     private async void Overlay_StopRequested(object? sender, EventArgs e) => await ToggleRecognitionAsync();
     private async void Overlay_CancelRequested(object? sender, EventArgs e) => await CancelRecognitionAsync();
+
+    private void Overlay_PasteRequested(object? sender, EventArgs e)
+    {
+        if (_targetSnapshot is null || string.IsNullOrWhiteSpace(_transcript))
+            return;
+
+        var result = TextInsertionService.PasteIntoCapturedTarget(_targetSnapshot, _transcript);
+        StatusText.Text = result.Message;
+        _overlay?.SetNotice(result.Message, disablePaste: !result.Success);
+        if (result.Success)
+        {
+            _targetSnapshot = null;
+            HideRecordingOverlay();
+        }
+    }
+
+    private void Overlay_CopyRequested(object? sender, EventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(_transcript))
+            return;
+
+        Clipboard.SetText(_transcript);
+        StatusText.Text = "文章をクリップボードにコピーしました";
+        _targetSnapshot = null;
+        HideRecordingOverlay();
+    }
+
+    private void Overlay_CloseRequested(object? sender, EventArgs e)
+    {
+        _targetSnapshot = null;
+        HideRecordingOverlay();
+    }
 
     private void Session_PartialResult(object? sender, RecognitionTextEventArgs e)
     {
