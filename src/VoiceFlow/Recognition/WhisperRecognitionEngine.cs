@@ -192,10 +192,10 @@ public sealed class WhisperRecognitionEngine : IVoiceRecognitionEngine
         audio?.Dispose();
     }
 
-    public ValueTask DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         if (_disposed)
-            return ValueTask.CompletedTask;
+            return;
 
         _disposed = true;
         WaveInEvent? capture;
@@ -220,6 +220,5 @@ public sealed class WhisperRecognitionEngine : IVoiceRecognitionEngine
         }
 
         CleanupCapture();
-        return ValueTask.CompletedTask;
     }
 }
