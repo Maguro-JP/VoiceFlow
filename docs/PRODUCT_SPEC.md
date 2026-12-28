@@ -324,11 +324,11 @@ As of the current feature branch review:
 3. Expand safe insertion to browser/Electron/custom controls only when target identity, caret/selection semantics, and clipboard behavior can be proven; otherwise retain copy-only fallback.
 4. Verify UI Automation capture/revalidation and the global workflow against the Windows application test matrix.
 5. Deliver polished Settings and refine the recording overlay from real-machine feedback.
-5. Complete SDK event/session ergonomics and integrate AtelIer as the first-party reference app.
-6. Roll out the same adapter pattern to MovieMaker and Designer applications.
-7. Add individually verified context-menu adapters where the target app supports them.
-8. Build model catalog/management and improve low-latency streaming.
-9. Design and implement Android and iOS clients under their native platform constraints.
+6. Complete SDK event/session ergonomics and integrate AtelIer as the first-party reference app.
+7. Roll out the same adapter pattern to MovieMaker and Designer applications.
+8. Add individually verified context-menu adapters where the target app supports them.
+9. Build model catalog/management and improve low-latency streaming.
+10. Design and implement Android and iOS clients under their native platform constraints.
 
 ## 13. Decision log
 
