@@ -116,7 +116,7 @@ public static class ExternalTextTargetCapture
                 DateTimeOffset.UtcNow);
 
             return new(TargetCaptureStatus.Captured, snapshot,
-                $"入力先を確認しました: {processName} / {current.ControlType.LocalizedControlType}");
+                $"入力先を確認しました: {processName} / {current.LocalizedControlType}");
         }
         catch (ElementNotAvailableException)
         {
