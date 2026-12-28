@@ -160,7 +160,7 @@ public static class ExternalTextTargetCapture
             var currentElementHandle = new IntPtr(current.NativeWindowHandle);
             if (currentElementHandle != snapshot.ElementWindowHandle
                 || !string.Equals(GetWindowClassName(currentElementHandle), snapshot.WindowClassName, StringComparison.Ordinal)
-                || IsNativeEditReadOnly(currentElementHandle))
+                || (snapshot.CanSafelyInsert && IsNativeEditReadOnly(currentElementHandle)))
             {
                 reason = "入力欄のネイティブコントロールが変わりました。";
                 return false;
@@ -264,11 +264,11 @@ public static class ExternalTextTargetCapture
 
         const int GwlStyle = -16;
         const long EsReadOnly = 0x0800;
-        return (GetWindowLongPtr(hwnd, GwlStyle).ToInt64() & EsReadOnly) != 0;
+        return (GetWindowLong(hwnd, GwlStyle) & EsReadOnly) != 0;
     }
 
-    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW", SetLastError = true)]
-    private static extern IntPtr GetWindowLongPtr(IntPtr hwnd, int index);
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongW", SetLastError = true)]
+    private static extern int GetWindowLong(IntPtr hwnd, int index);
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
