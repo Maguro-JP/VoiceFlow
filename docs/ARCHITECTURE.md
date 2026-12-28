@@ -102,3 +102,8 @@ Android and iOS are independent native clients. Reuse platform-neutral session, 
 ## Verification discipline
 
 Keep implementation, build verification, automated tests, runtime verification, and per-app integration verification separate. A compile does not prove microphone availability, recognition accuracy, safe insertion, or context-menu compatibility. See [PRODUCT_SPEC.md](PRODUCT_SPEC.md) for the required test matrix and release gates.
+
+
+## Main-window invocation limitation
+
+Starting dictation by clicking the visible VoiceFlow main-window microphone button cannot reliably identify the external control that was focused before the click: the click has already moved focus into VoiceFlow. The main-window button therefore starts transcript/copy-only mode and deliberately does not capture a global target. Global target capture is reserved for invocation paths that do not activate the VoiceFlow window (global hotkey and tray command). Do not change this behavior unless the implementation first preserves and securely revalidates the previously focused external target.
