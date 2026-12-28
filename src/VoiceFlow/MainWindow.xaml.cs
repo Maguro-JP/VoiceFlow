@@ -7,12 +7,29 @@ public partial class MainWindow : Window
 {
     private VoiceFlowRecognitionSession? _session;
     private string _transcript = "";
+    private bool _toggleInProgress;
 
     public MainWindow() => InitializeComponent();
 
     private async void MicButton_Click(object sender, RoutedEventArgs e) => await ToggleRecognitionAsync();
 
     public async Task ToggleRecognitionAsync()
+    {
+        if (_toggleInProgress)
+            return;
+
+        _toggleInProgress = true;
+        try
+        {
+            await ToggleRecognitionCoreAsync();
+        }
+        finally
+        {
+            _toggleInProgress = false;
+        }
+    }
+
+    private async Task ToggleRecognitionCoreAsync()
     {
         var service = ((App)Application.Current).RecognitionService;
         if (service is null)
