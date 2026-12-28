@@ -54,7 +54,23 @@ internal sealed class VoiceFlowPipeServer
                 PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
 
             await pipe.WaitForConnectionAsync(cancellationToken);
-            await HandleClientAsync(pipe, _recognitionService, cancellationToken);
+            try
+            {
+                await HandleClientAsync(pipe, _recognitionService, cancellationToken);
+            }
+            catch (IOException) when (!cancellationToken.IsCancellationRequested)
+            {
+                // A client may disconnect while sending a request or receiving a response.
+                // Isolate that connection failure so the host keeps accepting later clients.
+            }
+            catch (ObjectDisposedException) when (!cancellationToken.IsCancellationRequested)
+            {
+                // A disposed client stream must not terminate the long-lived IPC listener.
+            }
+            catch (UnauthorizedAccessException) when (!cancellationToken.IsCancellationRequested)
+            {
+                // Reject the affected connection and continue serving the current user.
+            }
         }
     }
 
