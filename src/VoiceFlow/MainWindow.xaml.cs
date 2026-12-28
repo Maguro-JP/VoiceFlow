@@ -160,12 +160,15 @@ public partial class MainWindow : Window
             return;
 
         var session = _session;
-        _session = null;
-        session.PartialResult -= Session_PartialResult;
-        session.FinalResult -= Session_FinalResult;
+        StatusText.Text = "音声入力をキャンセルしています…";
+        MicButton.IsEnabled = false;
+        _overlay?.SetProcessing(_transcript);
         try
         {
             await service.CancelAsync(session.SessionId, CancellationToken.None);
+            session.PartialResult -= Session_PartialResult;
+            session.FinalResult -= Session_FinalResult;
+            _session = null;
             _transcript = "";
             TranscriptText.Text = "音声入力をキャンセルしました。";
             InsertButton.IsEnabled = false;
@@ -173,16 +176,27 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            StatusText.Text = "キャンセルできませんでした";
+            // Keep the active session and its event subscriptions reachable so
+            // the user can retry stop/cancel instead of orphaning microphone capture.
+            StatusText.Text = "キャンセルできませんでした。録音セッションは維持されています。";
+            _overlay?.SetListening(_transcript);
             MessageBox.Show(ex.Message, "VoiceFlow", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
         finally
         {
-            MicButton.Content = "🎙";
-            MicHint.Text = "クリックして話す";
             MicButton.IsEnabled = true;
-            HideRecordingOverlay();
-            _targetSnapshot = null;
+            if (_session is null)
+            {
+                MicButton.Content = "🎙";
+                MicHint.Text = "クリックして話す";
+                HideRecordingOverlay();
+                _targetSnapshot = null;
+            }
+            else
+            {
+                MicButton.Content = "■";
+                MicHint.Text = "停止して確定";
+            }
         }
     }
 
