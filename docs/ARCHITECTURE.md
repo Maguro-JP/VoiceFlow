@@ -35,8 +35,8 @@ The normative product and technical decisions are maintained in [PRODUCT_SPEC.md
 ### Windows Host
 - WPF shell, tray lifecycle, global hotkey, overlay, settings.
 - Microphone capture state and user-visible lifecycle.
-- UI Automation target snapshot and revalidation.
-- Safe insertion, clipboard preservation, and fallback to manual copy.
+- UI Automation target snapshot and revalidation (initial identity/capability capture; no text content is read).
+- Safe insertion, clipboard preservation, and fallback to manual copy (planned; not yet implemented).
 - Named-pipe server and local security policy.
 
 ### SDK / IPC
@@ -68,12 +68,14 @@ Engine selection must be observable and fail with actionable diagnostics. Do not
 
 ## Global target and insertion flow
 
-1. Capture the original foreground process/window and UIA element identity before presenting the overlay.
-2. Record supported edit patterns, password/protected state, and selection/caret metadata where exposed.
-3. Reject password fields, readonly/protected controls, secure desktop, and unsupported integrity boundaries.
+Current code captures the focused UIA element's process ID, root window handle, runtime ID, control type, password/enabled state, and ValuePattern/TextPattern capability before recording. It deliberately does not read the input value. Password and read-only fields are rejected. After transcription, the focused element is reacquired and process/window/runtime identity is compared. This is an initial capture/revalidation layer, not yet a complete compatibility implementation.
+
+1. Capture the original focused process/window and UIA element identity before presenting the overlay.
+2. Record supported edit patterns and protected/read-only state; selection/caret capture is not yet implemented.
+3. Reject password/protected controls and disabled/read-only controls.
 4. After transcription, reacquire and revalidate the original target. Never trust the overlay's current foreground focus.
-5. Prefer an insertion method that preserves existing text and selection semantics.
-6. Use clipboard/paste fallback only when target identity and clipboard restoration can be made safe.
+5. Safe insertion preserving existing text and selection semantics is not yet implemented.
+6. Clipboard/paste fallback is not yet implemented.
 7. If any step is uncertain, do not type. Present the transcript for manual copy.
 
 A UIA ValuePattern write that replaces an entire field is not a valid substitute for inserting at the caret. SendInput is not a universal or security-boundary bypass.
