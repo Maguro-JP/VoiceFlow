@@ -170,7 +170,7 @@ public static class TextInsertionService
 
             return true;
         }
-        catch (Exception ex) when (ex is COMException or InvalidOperationException)
+        catch (Exception ex) when (ex is ExternalException or InvalidOperationException)
         {
             return false;
         }
