@@ -289,6 +289,9 @@ As of the current feature branch review:
 - Whisper.net / whisper.cpp CPU adapter with local temporary WAV capture and stop-to-transcribe behavior.
 - Explicit resumable small-model downloader with SHA-256 verification.
 - Tray resident mode and Ctrl+Shift+Space hotkey registration logic.
+- Compact non-activating recording overlay with listening, finalizing, stop, cancel, and transcript states.
+- Initial UI Automation target capture through focused-element ancestors, without reading input contents.
+- Password/disabled/known-read-only rejection and process/window/runtime-ID revalidation after transcription.
 
 ### Not implemented
 - Safe external text insertion and clipboard preservation.
@@ -308,7 +311,8 @@ As of the current feature branch review:
 - Microphone capture on supported hardware.
 - Whisper native runtime loading and Japanese recognition accuracy.
 - Model download/resume behavior against real network interruptions.
-- UI Automation and insertion (not implemented yet).
+- UI Automation target capture/revalidation (code implemented, runtime and per-app compatibility unverified).
+- Safe external insertion and clipboard preservation (not implemented).
 - Any named application integration.
 
 ## 12. Delivery priorities
