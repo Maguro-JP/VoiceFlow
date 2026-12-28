@@ -1,0 +1,211 @@
+using System.Globalization;
+using NAudio.Wave;
+using Whisper.net;
+
+namespace VoiceFlow.Recognition;
+
+/// <summary>
+/// Local Whisper backend. Audio is captured as 16 kHz mono PCM WAV and processed
+/// locally when the session is stopped. No audio is uploaded.
+/// </summary>
+public sealed class WhisperRecognitionEngine : IVoiceRecognitionEngine
+{
+    private const int SampleRate = 16000;
+    private readonly object _sync = new();
+    private readonly string _modelPath;
+    private WaveInEvent? _capture;
+    private WaveFileWriter? _waveWriter;
+    private MemoryStream? _audioStream;
+    private TaskCompletionSource<bool>? _recordingStopped;
+    private string _language = "ja";
+    private bool _started;
+    private bool _disposed;
+
+    public WhisperRecognitionEngine(string? modelPath = null)
+    {
+        _modelPath = modelPath ?? Environment.GetEnvironmentVariable("VOICEFLOW_WHISPER_MODEL_PATH")
+            ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "MaguroJP", "VoiceFlow", "models", "ggml-small.bin");
+    }
+
+    public event EventHandler<RecognitionTextEventArgs>? PartialResult;
+    public event EventHandler<RecognitionTextEventArgs>? FinalResult;
+    public event EventHandler<RecognitionErrorEventArgs>? Error;
+
+    public bool IsAvailable => File.Exists(_modelPath);
+    public string EngineId => "whisper.cpp-local";
+    public IReadOnlyList<string> SupportedLanguages => ["ja-JP", "en-US", "auto"];
+
+    public Task StartAsync(string language, IReadOnlyList<string>? vocabulary, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_started)
+            throw new InvalidOperationException("Recognition is already running.");
+        if (!File.Exists(_modelPath))
+            throw new FileNotFoundException(
+                $"Whisper model was not found. Place a GGML model at '{_modelPath}' or set VOICEFLOW_WHISPER_MODEL_PATH.",
+                _modelPath);
+
+        _language = NormalizeLanguage(language);
+        var stream = new MemoryStream();
+        var format = new WaveFormat(SampleRate, 16, 1);
+        var writer = new WaveFileWriter(stream, format);
+        var capture = new WaveInEvent
+        {
+            WaveFormat = format,
+            BufferMilliseconds = 100
+        };
+        var stopped = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        capture.DataAvailable += (_, args) =>
+        {
+            lock (_sync)
+            {
+                if (_waveWriter is not null && args.BytesRecorded > 0)
+                    _waveWriter.Write(args.Buffer, 0, args.BytesRecorded);
+            }
+        };
+        capture.RecordingStopped += (_, args) =>
+        {
+            if (args.Exception is not null)
+                stopped.TrySetException(args.Exception);
+            else
+                stopped.TrySetResult(true);
+        };
+
+        lock (_sync)
+        {
+            _audioStream = stream;
+            _waveWriter = writer;
+            _capture = capture;
+            _recordingStopped = stopped;
+            _started = true;
+        }
+
+        try
+        {
+            capture.StartRecording();
+            return Task.CompletedTask;
+        }
+        catch
+        {
+            CleanupCapture();
+            throw;
+        }
+    }
+
+    public async Task<string> StopAsync(CancellationToken cancellationToken)
+    {
+        WaveInEvent? capture;
+        TaskCompletionSource<bool>? stopped;
+        lock (_sync)
+        {
+            capture = _capture;
+            stopped = _recordingStopped;
+        }
+
+        if (capture is null || stopped is null)
+            return string.Empty;
+
+        try
+        {
+            capture.StopRecording();
+            await stopped.Task.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
+
+            MemoryStream audio;
+            lock (_sync)
+            {
+                _waveWriter?.Flush();
+                _waveWriter?.Dispose();
+                _waveWriter = null;
+                audio = _audioStream ?? throw new InvalidOperationException("Audio capture buffer is unavailable.");
+                audio.Position = 0;
+            }
+
+            using var factory = WhisperFactory.FromPath(_modelPath);
+            using var processor = factory.CreateBuilder()
+                .WithLanguage(_language)
+                .Build();
+
+            var segments = new List<string>();
+            await foreach (var result in processor.ProcessAsync(audio).WithCancellation(cancellationToken))
+            {
+                var text = result.Text?.Trim();
+                if (string.IsNullOrWhiteSpace(text))
+                    continue;
+
+                segments.Add(text);
+                PartialResult?.Invoke(this, new RecognitionTextEventArgs(text, 1f));
+            }
+
+            var transcript = string.Join("", segments);
+            if (!string.IsNullOrWhiteSpace(transcript))
+                FinalResult?.Invoke(this, new RecognitionTextEventArgs(transcript, 1f));
+
+            return transcript;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Error?.Invoke(this, new RecognitionErrorEventArgs("whisper_transcription_failed", ex.Message));
+            throw;
+        }
+        finally
+        {
+            CleanupCapture();
+        }
+    }
+
+    private static string NormalizeLanguage(string language)
+    {
+        if (string.IsNullOrWhiteSpace(language) || language.Equals("auto", StringComparison.OrdinalIgnoreCase))
+            return "auto";
+
+        var culture = CultureInfo.GetCultureInfo(language);
+        return culture.TwoLetterISOLanguageName;
+    }
+
+    private void CleanupCapture()
+    {
+        WaveInEvent? capture;
+        MemoryStream? audio;
+        lock (_sync)
+        {
+            capture = _capture;
+            _capture = null;
+            _recordingStopped = null;
+            _waveWriter?.Dispose();
+            _waveWriter = null;
+            audio = _audioStream;
+            _audioStream = null;
+            _started = false;
+        }
+
+        if (capture is not null)
+        {
+            capture.Dispose();
+        }
+
+        audio?.Dispose();
+    }
+
+    public ValueTask DisposeAsync()
+    {
+        if (_disposed)
+            return ValueTask.CompletedTask;
+
+        _disposed = true;
+        WaveInEvent? capture;
+        lock (_sync)
+            capture = _capture;
+
+        if (capture is not null)
+        {
+            try { capture.StopRecording(); }
+            catch (InvalidOperationException) { }
+        }
+
+        CleanupCapture();
+        return ValueTask.CompletedTask;
+    }
+}
