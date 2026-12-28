@@ -41,7 +41,7 @@ public partial class RecordingOverlayWindow : Window
         StateText.Text = "音声を解析中…";
         TranscriptText.Text = string.IsNullOrWhiteSpace(transcript) ? "認識結果を処理しています…" : transcript;
         StopButton.IsEnabled = false;
-        CancelButton.IsEnabled = true;
+        CancelButton.IsEnabled = false;
     }
 
     public void UpdateTranscript(string transcript)
