@@ -23,6 +23,11 @@ public partial class RecordingOverlayWindow : Window
         SourceInitialized += (_, _) => ApplyNoActivateStyle();
     }
 
+    public void SetTargetDescription(string description)
+    {
+        TargetText.Text = description;
+    }
+
     public void SetListening(string transcript = "")
     {
         StateText.Text = "聞き取り中";
