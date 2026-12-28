@@ -63,6 +63,7 @@ public partial class MainWindow : Window
             _session = null;
             MicButton.Content = "🎙";
             MicHint.Text = "クリックして話す";
+            _targetSnapshot = null;
             StatusText.Text = "音声認識を開始できません";
             MessageBox.Show(ex.Message, "VoiceFlow", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
