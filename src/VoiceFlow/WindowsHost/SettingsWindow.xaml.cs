@@ -7,6 +7,7 @@ public partial class SettingsWindow : Window
 {
     private readonly WhisperModelManager _modelManager = new();
     private CancellationTokenSource? _downloadCancellation;
+    private bool _closeAfterDownload;
 
     public SettingsWindow()
     {
@@ -61,6 +62,8 @@ public partial class SettingsWindow : Window
             _downloadCancellation = null;
             CancelButton.Visibility = Visibility.Collapsed;
             RefreshModelStatus();
+            if (_closeAfterDownload)
+                Dispatcher.BeginInvoke(new Action(Close));
         }
     }
 
@@ -69,7 +72,23 @@ public partial class SettingsWindow : Window
 
     private void CloseButton_Click(object sender, RoutedEventArgs e)
     {
-        _downloadCancellation?.Cancel();
+        if (_downloadCancellation is not null)
+        {
+            _closeAfterDownload = true;
+            _downloadCancellation.Cancel();
+            return;
+        }
+
         Close();
+    }
+
+    private void SettingsWindow_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
+    {
+        if (_downloadCancellation is null)
+            return;
+
+        e.Cancel = true;
+        _closeAfterDownload = true;
+        _downloadCancellation.Cancel();
     }
 }
