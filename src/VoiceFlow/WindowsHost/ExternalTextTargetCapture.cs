@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Windows.Automation;
 
 namespace VoiceFlow.WindowsHost;
@@ -18,6 +19,8 @@ public sealed record ExternalTextTargetSnapshot(
     int ProcessId,
     string ProcessName,
     IntPtr RootWindowHandle,
+    IntPtr ElementWindowHandle,
+    string WindowClassName,
     int[] RuntimeId,
     int ControlTypeId,
     string ControlTypeName,
@@ -74,14 +77,20 @@ public static class ExternalTextTargetCapture
                 // Process metadata is diagnostic only; the process ID remains authoritative.
             }
 
-            var rootHandle = current.NativeWindowHandle != 0
-                ? GetAncestor(new IntPtr(current.NativeWindowHandle), GaRoot)
-                : IntPtr.Zero;
+            var elementHandle = new IntPtr(current.NativeWindowHandle);
+            var rootHandle = elementHandle != IntPtr.Zero ? GetAncestor(elementHandle, GaRoot) : IntPtr.Zero;
+            var className = GetWindowClassName(elementHandle);
+            var canSafelyInsert = IsSupportedNativeEditClass(className)
+                && elementHandle != IntPtr.Zero
+                && !current.IsPassword
+                && current.IsEnabled;
 
             var snapshot = new ExternalTextTargetSnapshot(
                 current.ProcessId,
                 processName,
                 rootHandle,
+                elementHandle,
+                className,
                 runtimeId,
                 current.ControlType.Id,
                 current.ControlType.ProgrammaticName,
@@ -89,7 +98,7 @@ public static class ExternalTextTargetCapture
                 current.IsEnabled,
                 supportsValue,
                 supportsText,
-                false, // ValuePattern.SetValue replaces the entire value; no caret-safe insertion is implemented yet.
+                canSafelyInsert,
                 DateTimeOffset.UtcNow);
 
             return new(TargetCaptureStatus.Captured, snapshot,
@@ -147,8 +156,16 @@ public static class ExternalTextTargetCapture
                 return false;
             }
 
-            var currentRoot = current.NativeWindowHandle != 0
-                ? GetAncestor(new IntPtr(current.NativeWindowHandle), GaRoot)
+            var currentElementHandle = new IntPtr(current.NativeWindowHandle);
+            if (currentElementHandle != snapshot.ElementWindowHandle
+                || !string.Equals(GetWindowClassName(currentElementHandle), snapshot.WindowClassName, StringComparison.Ordinal))
+            {
+                reason = "入力欄のネイティブコントロールが変わりました。";
+                return false;
+            }
+
+            var currentRoot = currentElementHandle != IntPtr.Zero
+                ? GetAncestor(currentElementHandle, GaRoot)
                 : IntPtr.Zero;
             if (snapshot.RootWindowHandle != IntPtr.Zero && currentRoot != snapshot.RootWindowHandle)
             {
@@ -223,6 +240,24 @@ public static class ExternalTextTargetCapture
         && legacyObject is LegacyIAccessiblePattern legacy
         && (legacy.Current.State & StateSystemReadonly) != 0;
 
+    private static bool IsSupportedNativeEditClass(string className) =>
+        className.Equals("Edit", StringComparison.OrdinalIgnoreCase)
+        || className.Equals("RichEdit20W", StringComparison.OrdinalIgnoreCase)
+        || className.Equals("RICHEDIT50W", StringComparison.OrdinalIgnoreCase)
+        || className.Equals("RICHEDIT50WPT", StringComparison.OrdinalIgnoreCase);
+
+    private static string GetWindowClassName(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero)
+            return string.Empty;
+
+        var buffer = new StringBuilder(256);
+        return GetClassName(hwnd, buffer, buffer.Capacity) > 0 ? buffer.ToString() : string.Empty;
+    }
+
     [DllImport("user32.dll", SetLastError = true)]
     private static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern int GetClassName(IntPtr hwnd, StringBuilder className, int maxCount);
 }
