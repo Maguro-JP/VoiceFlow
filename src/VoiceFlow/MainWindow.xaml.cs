@@ -9,6 +9,7 @@ public partial class MainWindow : Window
     private VoiceFlowRecognitionSession? _session;
     private RecordingOverlayWindow? _overlay;
     private ExternalTextTargetSnapshot? _targetSnapshot;
+    private string _targetCaptureMessage = "入力先を特定できません。";
     private string _transcript = "";
     private bool _toggleInProgress;
 
@@ -46,6 +47,7 @@ public partial class MainWindow : Window
             // Capture the user's current target before any VoiceFlow UI interaction.
             var targetCapture = ExternalTextTargetCapture.CaptureFocusedTarget();
             _targetSnapshot = targetCapture.Target;
+            _targetCaptureMessage = targetCapture.Message;
             _transcript = "";
             TranscriptText.Text = "聞き取った文章がここに表示されます。";
             InsertButton.IsEnabled = false;
@@ -155,7 +157,7 @@ public partial class MainWindow : Window
         _overlay.StopRequested += Overlay_StopRequested;
         _overlay.CancelRequested += Overlay_CancelRequested;
         var targetLabel = _targetSnapshot is null
-            ? "入力先未特定 · コピーして利用できます"
+            ? $"{_targetCaptureMessage} · コピーして利用できます"
             : $"入力先: {_targetSnapshot.ProcessName} / {_targetSnapshot.ControlTypeName}";
         _overlay.SetTargetDescription(targetLabel);
         _overlay.SetListening();
