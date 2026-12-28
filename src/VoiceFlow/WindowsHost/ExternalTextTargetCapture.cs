@@ -34,56 +34,33 @@ public sealed record TargetCaptureResult(
     string Message);
 
 /// <summary>
-/// Captures only the identity and capabilities of the focused UI Automation element.
+/// Captures only the identity and capabilities of a focused UI Automation text control.
 /// It deliberately never reads the value/text of the user's input control.
 /// </summary>
 public static class ExternalTextTargetCapture
 {
     private const uint GaRoot = 2;
     private const int StateSystemReadonly = 0x40;
+    private const int MaxAncestorDepth = 8;
 
     public static TargetCaptureResult CaptureFocusedTarget()
     {
         try
         {
-            var element = AutomationElement.FocusedElement;
-            if (element is null)
-                return new(TargetCaptureStatus.NoFocusedElement, null, "フォーカス中の入力欄を特定できません。");
+            var search = FindFocusedTextElement();
+            if (search.Status != TargetCaptureStatus.Captured || search.Element is null)
+                return new(search.Status, null, search.Message);
 
+            var element = search.Element;
             var current = element.Current;
-            if (current.IsPassword)
-                return new(TargetCaptureStatus.ProtectedField, null, "パスワード欄は安全のため対象外です。");
-
-            if (!current.IsEnabled)
-                return new(TargetCaptureStatus.ReadOnlyField, null, "無効化された入力欄は対象外です。");
-
             var supportsValue = element.TryGetCurrentPattern(ValuePattern.Pattern, out var valueObject);
             var supportsText = element.TryGetCurrentPattern(TextPattern.Pattern, out _);
-            var isTextControl = current.ControlType == ControlType.Edit
-                || current.ControlType == ControlType.Document
-                || current.ControlType == ControlType.ComboBox;
 
-            if (!isTextControl || (!supportsValue && !supportsText))
-                return new(TargetCaptureStatus.NotEditableTextControl, null, "フォーカス先は対応するテキスト入力欄ではありません。");
+            if (supportsValue && valueObject is ValuePattern valuePattern && valuePattern.Current.IsReadOnly)
+                return new(TargetCaptureStatus.ReadOnlyField, null, "読み取り専用の入力欄は対象外です。");
 
-            var canSafelyInsert = false;
-            if (supportsValue && valueObject is ValuePattern valuePattern)
-            {
-                if (valuePattern.Current.IsReadOnly)
-                    return new(TargetCaptureStatus.ReadOnlyField, null, "読み取り専用の入力欄は対象外です。");
-
-                // ValuePattern exposes whole-value replacement, not caret insertion.
-                // It is captured as a capability but is not approved for insertion.
-                canSafelyInsert = false;
-            }
-
-            if (element.TryGetCurrentPattern(LegacyIAccessiblePattern.Pattern, out var legacyObject)
-                && legacyObject is LegacyIAccessiblePattern legacy)
-            {
-                var isReadOnly = (legacy.Current.State & StateSystemReadonly) != 0;
-                if (isReadOnly)
-                    return new(TargetCaptureStatus.ReadOnlyField, null, "読み取り専用の入力欄は対象外です.");
-            }
+            if (IsLegacyReadOnly(element))
+                return new(TargetCaptureStatus.ReadOnlyField, null, "読み取り専用の入力欄は対象外です。");
 
             var runtimeId = element.GetRuntimeId();
             var processName = "unknown";
@@ -112,7 +89,7 @@ public static class ExternalTextTargetCapture
                 current.IsEnabled,
                 supportsValue,
                 supportsText,
-                canSafelyInsert,
+                false, // ValuePattern.SetValue replaces the entire value; no caret-safe insertion is implemented yet.
                 DateTimeOffset.UtcNow);
 
             return new(TargetCaptureStatus.Captured, snapshot,
@@ -139,19 +116,15 @@ public static class ExternalTextTargetCapture
         reason = "元の入力欄が現在もフォーカスされています。";
         try
         {
-            var focused = AutomationElement.FocusedElement;
-            if (focused is null)
+            var search = FindFocusedTextElement();
+            if (search.Status != TargetCaptureStatus.Captured || search.Element is null)
             {
-                reason = "フォーカス中の入力欄を再取得できません。";
+                reason = search.Message;
                 return false;
             }
 
+            var focused = search.Element;
             var current = focused.Current;
-            if (current.IsPassword || !current.IsEnabled)
-            {
-                reason = "入力欄が保護状態または無効状態に変わりました。";
-                return false;
-            }
 
             if (current.ProcessId != snapshot.ProcessId)
             {
@@ -165,17 +138,10 @@ public static class ExternalTextTargetCapture
                 return false;
             }
 
-            if (focused.TryGetCurrentPattern(ValuePattern.Pattern, out var valueObject)
-                && valueObject is ValuePattern valuePattern
-                && valuePattern.Current.IsReadOnly)
-            {
-                reason = "入力欄が読み取り専用に変わりました。";
-                return false;
-            }
-
-            if (focused.TryGetCurrentPattern(LegacyIAccessiblePattern.Pattern, out var legacyObject)
-                && legacyObject is LegacyIAccessiblePattern legacy
-                && (legacy.Current.State & StateSystemReadonly) != 0)
+            if (IsLegacyReadOnly(focused)
+                || (focused.TryGetCurrentPattern(ValuePattern.Pattern, out var valueObject)
+                    && valueObject is ValuePattern valuePattern
+                    && valuePattern.Current.IsReadOnly))
             {
                 reason = "入力欄が読み取り専用に変わりました。";
                 return false;
@@ -215,6 +181,47 @@ public static class ExternalTextTargetCapture
             return false;
         }
     }
+
+    private static (TargetCaptureStatus Status, AutomationElement? Element, string Message) FindFocusedTextElement()
+    {
+        var focused = AutomationElement.FocusedElement;
+        if (focused is null)
+            return (TargetCaptureStatus.NoFocusedElement, null, "フォーカス中の入力欄を特定できません。");
+
+        var focusedProcessId = focused.Current.ProcessId;
+        var candidate = focused;
+        for (var depth = 0; depth < MaxAncestorDepth && candidate is not null; depth++)
+        {
+            var current = candidate.Current;
+            if (current.ProcessId != focusedProcessId)
+                break;
+
+            if (current.IsPassword)
+                return (TargetCaptureStatus.ProtectedField, null, "パスワード欄は安全のため対象外です。");
+
+            if (!current.IsEnabled)
+                return (TargetCaptureStatus.ReadOnlyField, null, "無効化された入力欄は対象外です。");
+
+            var isTextControl = current.ControlType == ControlType.Edit
+                || current.ControlType == ControlType.Document
+                || current.ControlType == ControlType.ComboBox;
+            if (isTextControl
+                && (candidate.TryGetCurrentPattern(ValuePattern.Pattern, out _)
+                    || candidate.TryGetCurrentPattern(TextPattern.Pattern, out _)))
+            {
+                return (TargetCaptureStatus.Captured, candidate, "入力先を特定しました。");
+            }
+
+            candidate = TreeWalker.ControlViewWalker.GetParent(candidate);
+        }
+
+        return (TargetCaptureStatus.NotEditableTextControl, null, "フォーカス先から対応するテキスト入力欄を特定できません。");
+    }
+
+    private static bool IsLegacyReadOnly(AutomationElement element) =>
+        element.TryGetCurrentPattern(LegacyIAccessiblePattern.Pattern, out var legacyObject)
+        && legacyObject is LegacyIAccessiblePattern legacy
+        && (legacy.Current.State & StateSystemReadonly) != 0;
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
