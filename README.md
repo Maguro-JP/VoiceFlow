@@ -33,7 +33,8 @@ Windows does not provide one universal API for adding a native menu item to ever
 - [x] Transcript polling over SDK IPC (confirmed segments + current hypothesis)
 - [x] Explicit transcription cancellation through SDK IPC
 - [ ] Persistent push/event streaming over SDK IPC
-- [x] Initial local Whisper backend (CPU, stop-to-transcribe; model must be installed manually)\n- [ ] Runtime model management, checksum verification and resumable downloads
+- [x] Initial local Whisper backend (CPU, stop-to-transcribe; model must be installed manually)
+- [ ] Runtime model management, checksum verification and resumable downloads
 - [ ] Tray resident mode and global shortcut
 - [ ] UI Automation target capture and safe text insertion
 - [ ] Native context-menu adapters for individually verified applications
