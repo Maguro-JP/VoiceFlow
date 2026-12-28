@@ -10,6 +10,7 @@ internal sealed class VoiceFlowTrayService : IDisposable
     private readonly Forms.NotifyIcon _icon;
     private readonly Forms.ContextMenuStrip _menu;
     private readonly MainWindow _window;
+    private readonly Drawing.Icon _trayIcon;
 
     public event EventHandler? ExitRequested;
 
@@ -26,9 +27,10 @@ internal sealed class VoiceFlowTrayService : IDisposable
         _menu.Items.Add(new Forms.ToolStripSeparator());
         _menu.Items.Add("終了", null, (_, _) => ExitRequested?.Invoke(this, EventArgs.Empty));
 
+        _trayIcon = CreateVoiceFlowIcon();
         _icon = new Forms.NotifyIcon
         {
-            Icon = CreateVoiceFlowIcon(),
+            Icon = _trayIcon,
             Text = hotKeyRegistered ? "VoiceFlow - Ctrl+Shift+Space" : "VoiceFlow - ショートカット未登録",
             ContextMenuStrip = _menu,
             Visible = true
@@ -121,6 +123,7 @@ internal sealed class VoiceFlowTrayService : IDisposable
     {
         _icon.Visible = false;
         _icon.Dispose();
+        _trayIcon.Dispose();
         _menu.Dispose();
     }
 }
