@@ -20,6 +20,7 @@ Never promote a status without corresponding evidence.
 |---|---|---|
 | WPF host scaffold | Implemented | Build/runtime unverified |
 | Versioned named-pipe protocol and .NET SDK | Implemented | Build/integration unverified |
+| Runnable .NET SDK console sample | Implemented | Build/runtime unverified |
 | System.Speech adapter | Implemented | Runtime depends on installed language resources; unverified |
 | Whisper CPU adapter | Implemented; stop-to-transcribe | Runtime/model/accuracy unverified |
 | Explicit resumable model downloader + SHA-256 | Implemented | Network interruption/resume test unverified |
@@ -64,8 +65,8 @@ Issue titles may predate the current implementation state. Reconcile each issue 
 
 ## Immediate priority
 
-1. Establish a reproducible Windows build and review current resource/session disposal paths.
+1. Establish a reproducible Windows build and review current resource/session disposal paths, including the SDK sample.
 2. Verify overlay non-activation, cancel/stop lifecycle, and UIA target identity on real Windows apps.
-3. Implement safe insertion with caret/selection preservation and clipboard race handling.
+3. Verify native Edit/RichEdit insertion, clipboard restoration, and HWND/process revalidation; add caret/selection-aware adapters only after per-control tests.
 4. Verify the global workflow on real Windows applications.
 5. Integrate AtelIer as the reference SDK client.
