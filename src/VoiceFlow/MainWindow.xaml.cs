@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Windows;
 using VoiceFlow.Recognition;
 using VoiceFlow.WindowsHost;
@@ -72,11 +73,28 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            _session = null;
+            // Start can succeed before a later UI/overlay operation fails. Never
+            // abandon a live microphone session when the host cannot present it.
+            if (_session is { } failedSession)
+            {
+                _session = null;
+                failedSession.PartialResult -= Session_PartialResult;
+                failedSession.FinalResult -= Session_FinalResult;
+                try
+                {
+                    await service.CancelAsync(failedSession.SessionId, CancellationToken.None);
+                }
+                catch (Exception cleanupException)
+                {
+                    StatusText.Text = $"音声入力の開始に失敗し、録音セッションの終了確認もできません: {cleanupException.Message}";
+                }
+            }
+
             MicButton.Content = "🎙";
             MicHint.Text = "クリックして話す";
             _targetSnapshot = null;
-            StatusText.Text = "音声認識を開始できません";
+            if (string.IsNullOrWhiteSpace(StatusText.Text) || !StatusText.Text.StartsWith("音声入力の開始に失敗し", StringComparison.Ordinal))
+                StatusText.Text = "音声認識を開始できません";
             MessageBox.Show(ex.Message, "VoiceFlow", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
@@ -220,10 +238,7 @@ public partial class MainWindow : Window
         if (string.IsNullOrWhiteSpace(_transcript))
             return;
 
-        Clipboard.SetText(_transcript);
-        StatusText.Text = "文章をクリップボードにコピーしました";
-        _targetSnapshot = null;
-        HideRecordingOverlay();
+        CopyTranscriptToClipboard(closeOverlay: true);
     }
 
     private void Overlay_CloseRequested(object? sender, EventArgs e)
@@ -265,7 +280,27 @@ public partial class MainWindow : Window
     private void InsertButton_Click(object sender, RoutedEventArgs e)
     {
         if (string.IsNullOrWhiteSpace(_transcript)) return;
-        Clipboard.SetText(_transcript);
-        StatusText.Text = "文章をクリップボードにコピーしました";
+        CopyTranscriptToClipboard(closeOverlay: false);
+    }
+
+    private void CopyTranscriptToClipboard(bool closeOverlay)
+    {
+        if (string.IsNullOrWhiteSpace(_transcript))
+            return;
+
+        try
+        {
+            Clipboard.SetText(_transcript, TextDataFormat.UnicodeText);
+            StatusText.Text = "文章をクリップボードにコピーしました";
+            _targetSnapshot = null;
+            if (closeOverlay)
+                HideRecordingOverlay();
+        }
+        catch (Exception ex) when (ex is ExternalException or InvalidOperationException)
+        {
+            var message = $"クリップボードにコピーできませんでした: {ex.Message}";
+            StatusText.Text = message;
+            _overlay?.SetNotice(message);
+        }
     }
 }
