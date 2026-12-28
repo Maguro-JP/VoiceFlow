@@ -131,7 +131,8 @@ public static class TextInsertionService
                 return false;
 
             if (!Clipboard.ContainsText(TextDataFormat.UnicodeText)
-                || !string.Equals(Clipboard.GetText(TextDataFormat.UnicodeText), expectedText, StringComparison.Ordinal))
+                || !string.Equals(Clipboard.GetText(TextDataFormat.UnicodeText), expectedText, StringComparison.Ordinal)
+                || GetClipboardSequenceNumber() != expectedSequence)
                 return false;
 
             if (backup is null)
