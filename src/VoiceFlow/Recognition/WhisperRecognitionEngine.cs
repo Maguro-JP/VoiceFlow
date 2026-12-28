@@ -111,7 +111,8 @@ public sealed class WhisperRecognitionEngine : IVoiceRecognitionEngine
         try
         {
             capture.StopRecording();
-            await stopped.Task.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
+            await stopped.Task.WaitAsync(TimeSpan.FromSeconds(5), CancellationToken.None);
+            cancellationToken.ThrowIfCancellationRequested();
 
             MemoryStream audio;
             lock (_sync)
@@ -201,8 +202,19 @@ public sealed class WhisperRecognitionEngine : IVoiceRecognitionEngine
 
         if (capture is not null)
         {
-            try { capture.StopRecording(); }
-            catch (InvalidOperationException) { }
+            try
+            {
+                capture.StopRecording();
+                TaskCompletionSource<bool>? stopped;
+                lock (_sync)
+                    stopped = _recordingStopped;
+                if (stopped is not null)
+                    await stopped.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            }
+            catch (Exception)
+            {
+                // Disposal must continue even if the device has already stopped or reports an error.
+            }
         }
 
         CleanupCapture();
