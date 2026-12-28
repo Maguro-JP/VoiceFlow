@@ -73,9 +73,13 @@ public sealed class WhisperModelManager
 
             if (existingLength == SmallModelSize)
             {
-                await using var completedPartial = File.OpenRead(partial);
-                var completedHash = Convert.ToHexString(
-                    await SHA256.HashDataAsync(completedPartial, cancellationToken)).ToLowerInvariant();
+                string completedHash;
+                await using (var completedPartial = File.OpenRead(partial))
+                {
+                    completedHash = Convert.ToHexString(
+                        await SHA256.HashDataAsync(completedPartial, cancellationToken)).ToLowerInvariant();
+                }
+
                 if (string.Equals(completedHash, SmallModelSha256, StringComparison.Ordinal))
                 {
                     File.Move(partial, destination, overwrite: true);
