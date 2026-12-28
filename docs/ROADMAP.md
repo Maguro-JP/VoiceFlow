@@ -71,3 +71,6 @@ Issue titles may predate the current implementation state. Reconcile each issue 
 3. Verify native Edit/RichEdit insertion, clipboard restoration, and HWND/process revalidation; add caret/selection-aware adapters only after per-control tests.
 4. Verify the global workflow on real Windows applications.
 5. Integrate AtelIer as the reference SDK client.
+
+Tracking issue: [#7 Windows verification and first-party SDK integration gate](https://github.com/Maguro-JP/VoiceFlow/issues/7). Keep PR #2 Draft until the Windows build, runtime, and application verification evidence is recorded.
+
