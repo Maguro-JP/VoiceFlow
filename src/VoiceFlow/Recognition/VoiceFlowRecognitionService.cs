@@ -7,7 +7,7 @@ public sealed class VoiceFlowRecognitionService : IAsyncDisposable
     private VoiceFlowRecognitionSession? _activeSession;
 
     public VoiceFlowRecognitionService(Func<IVoiceRecognitionEngine>? engineFactory = null) =>
-        _engineFactory = engineFactory ?? (() => new SystemSpeechRecognitionEngine());
+        _engineFactory = engineFactory ?? VoiceFlowEngineFactory.CreateDefault;
 
     public async Task<string> GetStatusAsync()
     {
