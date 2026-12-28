@@ -10,19 +10,22 @@ internal sealed class VoiceFlowTrayService : IDisposable
 
     public event EventHandler? ExitRequested;
 
-    public VoiceFlowTrayService(MainWindow window)
+    public VoiceFlowTrayService(MainWindow window, bool hotKeyRegistered)
     {
         _window = window;
         var menu = new Forms.ContextMenuStrip();
         menu.Items.Add("VoiceFlowを開く", null, (_, _) => ShowWindow());
-        menu.Items.Add("音声入力を開始 / 停止  Ctrl+Shift+Space", null, (_, _) => ToggleRecognition());
+        menu.Items.Add(
+            hotKeyRegistered ? "音声入力を開始 / 停止  Ctrl+Shift+Space" : "音声入力を開始 / 停止",
+            null,
+            (_, _) => ToggleRecognition());
         menu.Items.Add(new Forms.ToolStripSeparator());
         menu.Items.Add("終了", null, (_, _) => ExitRequested?.Invoke(this, EventArgs.Empty));
 
         _icon = new Forms.NotifyIcon
         {
             Icon = Drawing.SystemIcons.Application,
-            Text = "VoiceFlow - Ctrl+Shift+Space",
+            Text = hotKeyRegistered ? "VoiceFlow - Ctrl+Shift+Space" : "VoiceFlow - ショートカット未登録",
             ContextMenuStrip = menu,
             Visible = true
         };
