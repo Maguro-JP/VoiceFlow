@@ -81,15 +81,18 @@ public partial class MainWindow : Window
         try
         {
             _transcript = await service.StopAsync(session.SessionId, CancellationToken.None);
-            var targetStillFocused = _targetSnapshot is not null
-                && ExternalTextTargetCapture.TryRevalidateFocusedTarget(_targetSnapshot, out var targetReason);
-            if (_targetSnapshot is not null && !targetStillFocused)
-                StatusText.Text = "入力先が変わりました。認識結果はコピーして使用してください。";
-            else if (_targetSnapshot is not null)
-                StatusText.Text = "入力先を再確認しました。認識結果をコピーできます。";
+            var targetStillFocused = false;
+            var targetReason = "入力先を特定できていないため、コピーで利用してください。";
+            if (_targetSnapshot is not null)
+                targetStillFocused = ExternalTextTargetCapture.TryRevalidateFocusedTarget(_targetSnapshot, out targetReason);
+
             TranscriptText.Text = string.IsNullOrWhiteSpace(_transcript) ? "音声を認識できませんでした。" : _transcript;
             InsertButton.IsEnabled = !string.IsNullOrWhiteSpace(_transcript);
-            StatusText.Text = "音声入力が終了しました";
+            StatusText.Text = _targetSnapshot is null
+                ? "入力先未特定。認識結果をコピーして利用してください。"
+                : targetStillFocused
+                    ? "入力先を再確認しました。現在はコピーで利用できます。"
+                    : $"入力先を再確認できません: {targetReason}";
             MicButton.Content = "🎙";
             MicHint.Text = "クリックして話す";
             HideRecordingOverlay();
@@ -102,9 +105,10 @@ public partial class MainWindow : Window
         }
         finally
         {
-            _session.PartialResult -= Session_PartialResult;
-            _session.FinalResult -= Session_FinalResult;
+            session.PartialResult -= Session_PartialResult;
+            session.FinalResult -= Session_FinalResult;
             _session = null;
+            _targetSnapshot = null;
             MicButton.IsEnabled = true;
         }
     }
