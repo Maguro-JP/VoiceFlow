@@ -53,3 +53,16 @@ Tracking issue: [#1](https://github.com/Maguro-JP/VoiceFlow/issues/1)
 - No telemetry by default
 
 See [Architecture](docs/ARCHITECTURE.md), [SDK integration](docs/SDK_INTEGRATION.md), and [Roadmap](docs/ROADMAP.md).
+
+
+## Local Whisper backend
+
+VoiceFlow can use a local Whisper GGML model through Whisper.net (whisper.cpp). The host captures 16 kHz mono audio locally and performs transcription when recording stops. No audio is uploaded and no model is downloaded automatically.
+
+Default model location:
+
+`%LOCALAPPDATA%\\MaguroJP\\VoiceFlow\\models\\ggml-small.bin`
+
+Alternatively set `VOICEFLOW_WHISPER_MODEL_PATH` to an existing GGML model file. Set `VOICEFLOW_ENGINE=whisper` to require Whisper, or `VOICEFLOW_ENGINE=windows` to force the Windows Speech adapter. If no model is installed and no engine is forced, VoiceFlow falls back to Windows Speech.
+
+The current Whisper adapter is stop-to-transcribe, not true live partial recognition. Model acquisition, checksum verification, resumable downloads, device selection, and live chunked inference remain follow-up work.
