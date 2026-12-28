@@ -169,6 +169,13 @@ public static class ExternalTextTargetCapture
             var currentRoot = currentElementHandle != IntPtr.Zero
                 ? GetAncestor(currentElementHandle, GaRoot)
                 : IntPtr.Zero;
+            var foregroundWindow = GetForegroundWindow();
+            if (snapshot.RootWindowHandle != IntPtr.Zero && foregroundWindow != snapshot.RootWindowHandle)
+            {
+                reason = "入力先アプリケーションがフォアグラウンドではありません。";
+                return false;
+            }
+
             if (snapshot.RootWindowHandle != IntPtr.Zero && currentRoot != snapshot.RootWindowHandle)
             {
                 reason = "入力先ウィンドウが変わりました。";
@@ -272,6 +279,9 @@ public static class ExternalTextTargetCapture
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern IntPtr GetForegroundWindow();
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern int GetClassName(IntPtr hwnd, StringBuilder className, int maxCount);
