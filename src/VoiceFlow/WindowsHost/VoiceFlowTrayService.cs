@@ -44,7 +44,11 @@ internal sealed class VoiceFlowTrayService : IDisposable
             graphics.SmoothingMode = Drawing2D.SmoothingMode.AntiAlias;
             graphics.Clear(Drawing.Color.Transparent);
             using var backgroundPath = new Drawing2D.GraphicsPath();
-            backgroundPath.AddRoundedRectangle(new Drawing.Rectangle(3, 3, 58, 58), 17);
+            backgroundPath.AddArc(3, 3, 34, 34, 180, 90);
+            backgroundPath.AddArc(27, 3, 34, 34, 270, 90);
+            backgroundPath.AddArc(27, 27, 34, 34, 0, 90);
+            backgroundPath.AddArc(3, 27, 34, 34, 90, 90);
+            backgroundPath.CloseFigure();
             using var background = new Drawing2D.LinearGradientBrush(
                 new Drawing.Rectangle(3, 3, 58, 58),
                 Drawing.Color.FromArgb(42, 35, 67),
