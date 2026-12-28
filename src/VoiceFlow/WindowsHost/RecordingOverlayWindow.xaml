@@ -24,10 +24,11 @@
                            Foreground="#D9D7E8" HorizontalAlignment="Right"
                            DockPanel.Dock="Right" VerticalAlignment="Center"/>
             </DockPanel>
-            <TextBlock x:Name="TranscriptText" Grid.Row="1"
+            <TextBlock x:Name="TargetText" Grid.Row="1" Text="入力先を確認しています…" Foreground="#A8AABD" FontSize="10" Margin="0,8,0,0"/>
+            <TextBlock x:Name="TranscriptText" Grid.Row="1" Margin="0,28,0,16"
                        Text="話してください…" TextWrapping="Wrap"
                        Foreground="#F5F6FA" FontSize="14"
-                       Margin="0,14,0,16" MaxHeight="96"/>
+                       MaxHeight="96"/>
             <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right">
                 <Button x:Name="CancelButton" Content="キャンセル" Click="CancelButton_Click"
                         Padding="13,7" Margin="0,0,8,0" Background="#292D3D"
