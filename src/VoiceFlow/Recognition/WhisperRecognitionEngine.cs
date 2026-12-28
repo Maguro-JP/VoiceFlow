@@ -46,7 +46,8 @@ public sealed class WhisperRecognitionEngine : IVoiceRecognitionEngine
             if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 20348))
                 return false;
 
-            return RuntimeInformation.ProcessArchitecture != Architecture.X64
+            var architecture = RuntimeInformation.ProcessArchitecture;
+            return architecture is not (Architecture.X64 or Architecture.X86)
                 || (Avx.IsSupported && Avx2.IsSupported && Fma.IsSupported && F16c.IsSupported);
         }
     }
