@@ -34,7 +34,8 @@ Windows does not provide one universal API for adding a native menu item to ever
 - [x] Explicit transcription cancellation through SDK IPC
 - [ ] Persistent push/event streaming over SDK IPC
 - [x] Initial local Whisper backend (CPU, stop-to-transcribe; model must be installed manually)
-- [x] Explicit resumable Whisper small-model download with SHA-256 verification (no automatic download)\n- [ ] Model catalog UI, model selection and storage management
+- [x] Explicit resumable Whisper small-model download with SHA-256 verification (no automatic download)
+- [ ] Model catalog UI, model selection and storage management
 - [ ] Tray resident mode and global shortcut
 - [ ] UI Automation target capture and safe text insertion
 - [ ] Native context-menu adapters for individually verified applications
