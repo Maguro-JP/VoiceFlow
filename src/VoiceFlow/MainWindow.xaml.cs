@@ -91,7 +91,10 @@ public partial class MainWindow : Window
 
             TranscriptText.Text = string.IsNullOrWhiteSpace(_transcript) ? "音声を認識できませんでした。" : _transcript;
             InsertButton.IsEnabled = !string.IsNullOrWhiteSpace(_transcript);
-            var canPaste = _targetSnapshot is not null && targetStillFocused && _targetSnapshot.CanSafelyInsert;
+            var canPaste = !string.IsNullOrWhiteSpace(_transcript)
+                && _targetSnapshot is not null
+                && targetStillFocused
+                && _targetSnapshot.CanSafelyInsert;
             var completionMessage = _targetSnapshot is null
                 ? "入力先未特定。認識結果をコピーしてください。"
                 : !targetStillFocused
