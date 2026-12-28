@@ -36,7 +36,8 @@ The normative product and technical decisions are maintained in [PRODUCT_SPEC.md
 - WPF shell, tray lifecycle, global hotkey, overlay, settings.
 - Microphone capture state and user-visible lifecycle.
 - UI Automation target snapshot and revalidation (initial identity/capability capture; no text content is read).
-- Safe insertion, clipboard preservation, and fallback to manual copy (planned; not yet implemented).
+- Conservative synchronous WM_PASTE insertion for verified native Win32 Edit/RichEdit controls, with clipboard backup and sequence-number race checks.
+- Unsupported browser/Electron/custom controls remain copy-only; generalized insertion and non-native caret/selection handling are not implemented.
 - Named-pipe server and local security policy.
 
 ### SDK / IPC
@@ -74,9 +75,9 @@ Current code captures the focused UIA element's process ID, root window handle, 
 2. Record supported edit patterns and protected/read-only state; selection/caret capture is not yet implemented.
 3. Reject password/protected controls and disabled/read-only controls.
 4. After transcription, reacquire and revalidate the original target. Never trust the overlay's current foreground focus.
-5. Safe insertion preserving existing text and selection semantics is not yet implemented.
-6. Clipboard/paste fallback is not yet implemented.
-7. If any step is uncertain, do not type. Present the transcript for manual copy.
+5. Current insertion is restricted to a whitelist of native Edit/RichEdit controls. It sends synchronous WM_PASTE to the captured child HWND so the control consumes the clipboard before restoration.
+6. Clipboard backup is restored only if the clipboard sequence number and dictated text still match the value VoiceFlow placed. If another app changes the clipboard, VoiceFlow leaves that new clipboard content untouched.
+7. Browser/Electron/custom controls, uncertain target identities, and unsupported controls remain manual-copy only. Do not use generic SendInput as a fallback.
 
 A UIA ValuePattern write that replaces an entire field is not a valid substitute for inserting at the caret. SendInput is not a universal or security-boundary bypass.
 
