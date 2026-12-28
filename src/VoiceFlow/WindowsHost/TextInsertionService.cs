@@ -38,7 +38,9 @@ public static class TextInsertionService
         if (string.IsNullOrWhiteSpace(text))
             return new(false, TextInsertionStatus.PasteFailed, "挿入するテキストがありません。");
 
-        if (!target.CanSafelyInsert || target.ElementWindowHandle == IntPtr.Zero)
+        if (!target.CanSafelyInsert
+            || target.ElementWindowHandle == IntPtr.Zero
+            || !IsSupportedNativeEditClass(target.WindowClassName))
             return new(false, TextInsertionStatus.UnsupportedTarget,
                 "この入力欄は安全な直接挿入に未対応です。認識結果をコピーして利用してください。");
 
@@ -114,6 +116,12 @@ public static class TextInsertionService
         return new(true, TextInsertionStatus.InsertedClipboardChanged,
             "入力欄には挿入しました。処理中にクリップボードが変更されたため、他のアプリのコピー内容を保護して復元は行いませんでした。");
     }
+
+    private static bool IsSupportedNativeEditClass(string className) =>
+        className.Equals("Edit", StringComparison.OrdinalIgnoreCase)
+        || className.Equals("RichEdit20W", StringComparison.OrdinalIgnoreCase)
+        || className.Equals("RICHEDIT50W", StringComparison.OrdinalIgnoreCase)
+        || className.Equals("RICHEDIT50WPT", StringComparison.OrdinalIgnoreCase);
 
     private static bool TryRestoreClipboard(IDataObject? backup, string expectedText, uint expectedSequence)
     {
