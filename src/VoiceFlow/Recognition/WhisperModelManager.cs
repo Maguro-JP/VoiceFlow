@@ -20,7 +20,7 @@ public sealed class WhisperModelManager
     private const string SmallModelUrl =
         "https://huggingface.co/ggerganov/whisper.cpp/resolve/0b364b566045a405be7225ee1e415a073e04da77/ggml-small.bin";
 
-    private static readonly HttpClient SharedHttpClient = new();
+    private static readonly HttpClient SharedHttpClient = new() { Timeout = Timeout.InfiniteTimeSpan };
     private static readonly SemaphoreSlim DownloadGate = new(1, 1);
     private readonly HttpClient _httpClient;
     private readonly string _modelDirectory;
