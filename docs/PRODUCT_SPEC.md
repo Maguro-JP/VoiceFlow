@@ -342,3 +342,5 @@ As of the current feature branch review:
 - Whisper current implementation is stop-to-transcribe, not live streaming.
 - No auto model download.
 - Draft PRs remain unmerged until build, runtime, and integration evidence is reviewed.
+
+**Verification tracking:** [Issue #7 — Windows verification and first-party SDK integration gate](https://github.com/Maguro-JP/VoiceFlow/issues/7). PR #2 remains Draft until the documented build/runtime/application gates pass.
