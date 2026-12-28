@@ -71,6 +71,21 @@ public sealed class WhisperModelManager
                 existingLength = 0;
             }
 
+            if (existingLength == SmallModelSize)
+            {
+                await using var completedPartial = File.OpenRead(partial);
+                var completedHash = Convert.ToHexString(
+                    await SHA256.HashDataAsync(completedPartial, cancellationToken)).ToLowerInvariant();
+                if (string.Equals(completedHash, SmallModelSha256, StringComparison.Ordinal))
+                {
+                    File.Move(partial, destination, overwrite: true);
+                    return destination;
+                }
+
+                File.Delete(partial);
+                existingLength = 0;
+            }
+
             using var request = new HttpRequestMessage(HttpMethod.Get, SmallModelUrl);
             if (existingLength > 0)
                 request.Headers.Range = new RangeHeaderValue(existingLength, null);
