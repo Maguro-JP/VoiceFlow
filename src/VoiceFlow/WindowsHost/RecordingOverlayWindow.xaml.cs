@@ -15,6 +15,9 @@ public partial class RecordingOverlayWindow : Window
 
     public event EventHandler? StopRequested;
     public event EventHandler? CancelRequested;
+    public event EventHandler? PasteRequested;
+    public event EventHandler? CopyRequested;
+    public event EventHandler? CloseRequested;
 
     public RecordingOverlayWindow()
     {
@@ -34,6 +37,11 @@ public partial class RecordingOverlayWindow : Window
         TranscriptText.Text = string.IsNullOrWhiteSpace(transcript) ? "話してください…" : transcript;
         StopButton.IsEnabled = true;
         CancelButton.IsEnabled = true;
+        StopButton.Visibility = Visibility.Visible;
+        CancelButton.Visibility = Visibility.Visible;
+        PasteButton.Visibility = Visibility.Collapsed;
+        CopyButton.Visibility = Visibility.Collapsed;
+        CloseButton.Visibility = Visibility.Collapsed;
     }
 
     public void SetProcessing(string transcript)
@@ -42,6 +50,29 @@ public partial class RecordingOverlayWindow : Window
         TranscriptText.Text = string.IsNullOrWhiteSpace(transcript) ? "認識結果を処理しています…" : transcript;
         StopButton.IsEnabled = false;
         CancelButton.IsEnabled = false;
+        PasteButton.Visibility = Visibility.Collapsed;
+        CopyButton.Visibility = Visibility.Collapsed;
+        CloseButton.Visibility = Visibility.Collapsed;
+    }
+
+    public void SetCompleted(string transcript, bool canPaste, string targetMessage)
+    {
+        StateText.Text = "認識完了";
+        TranscriptText.Text = string.IsNullOrWhiteSpace(transcript) ? "音声を認識できませんでした。" : transcript;
+        TargetText.Text = targetMessage;
+        StopButton.Visibility = Visibility.Collapsed;
+        CancelButton.Visibility = Visibility.Collapsed;
+        PasteButton.Visibility = canPaste ? Visibility.Visible : Visibility.Collapsed;
+        CopyButton.Visibility = Visibility.Visible;
+        CloseButton.Visibility = Visibility.Visible;
+    }
+
+    public void SetNotice(string message, bool disablePaste = false)
+    {
+        StateText.Text = "結果";
+        TargetText.Text = message;
+        if (disablePaste)
+            PasteButton.Visibility = Visibility.Collapsed;
     }
 
     public void UpdateTranscript(string transcript)
@@ -71,6 +102,9 @@ public partial class RecordingOverlayWindow : Window
 
     private void StopButton_Click(object sender, RoutedEventArgs e) => StopRequested?.Invoke(this, EventArgs.Empty);
     private void CancelButton_Click(object sender, RoutedEventArgs e) => CancelRequested?.Invoke(this, EventArgs.Empty);
+    private void PasteButton_Click(object sender, RoutedEventArgs e) => PasteRequested?.Invoke(this, EventArgs.Empty);
+    private void CopyButton_Click(object sender, RoutedEventArgs e) => CopyRequested?.Invoke(this, EventArgs.Empty);
+    private void CloseButton_Click(object sender, RoutedEventArgs e) => CloseRequested?.Invoke(this, EventArgs.Empty);
 
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW", SetLastError = true)]
     private static extern IntPtr GetWindowLongPtr(IntPtr hWnd, int nIndex);
