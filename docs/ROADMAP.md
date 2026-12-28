@@ -1,30 +1,69 @@
 # VoiceFlow Delivery Roadmap
 
+The [Product & Technical Design](PRODUCT_SPEC.md) is the source of truth for scope, security constraints, and acceptance criteria. This roadmap orders delivery work; it does not imply that a phase is complete merely because code has been committed.
+
+## Status vocabulary
+
+- **Designed** — behavior and acceptance criteria documented.
+- **Implemented** — code exists.
+- **Build-verified** — clean build on a supported environment.
+- **Test-verified** — automated unit/integration tests pass.
+- **Runtime-verified** — exercised on supported Windows hardware/OS.
+- **Application-verified** — tested in the named application and control types.
+- **Release-ready** — packaging, security, UX, upgrade, and documentation gates pass.
+
+Never promote a status without corresponding evidence.
+
+## Current snapshot
+
+| Area | Code status | Verification |
+|---|---|---|
+| WPF host scaffold | Implemented | Build/runtime unverified |
+| Versioned named-pipe protocol and .NET SDK | Implemented | Build/integration unverified |
+| System.Speech adapter | Implemented | Runtime depends on installed language resources; unverified |
+| Whisper CPU adapter | Implemented; stop-to-transcribe | Runtime/model/accuracy unverified |
+| Explicit resumable model downloader + SHA-256 | Implemented | Network interruption/resume test unverified |
+| Tray and Ctrl+Shift+Space hotkey | Implemented | Windows lifecycle/hotkey conflict unverified |
+| Recording overlay and Settings | Not implemented | — |
+| UIA target capture/revalidation | Not implemented | — |
+| Safe insertion and clipboard preservation | Not implemented | — |
+| Push/event IPC streaming | Not implemented | — |
+| Model catalog and management UI | Not implemented | — |
+| AtelIer and other app integrations | Not implemented | — |
+| Per-app native context menus | Not implemented | — |
+| Android / iOS clients | Not implemented | — |
+
+The current development environment has no .NET SDK, so a successful build has not been established.
+
+## Delivery phases
+
 | Phase | Scope | Exit criteria |
 |---|---|---|
-| 1 | Core architecture, versioned IPC protocol, .NET SDK contract and initial host ping/status endpoint | Contract documented; SDK and host build verified |
-| 2 | Windows host service, engine abstraction, health/status | Host starts reliably; SDK ping/status verified |
-| 3 | Streaming transcription and cancellation | Partial/final events and cancellation tested |
-| 4 | Global shortcut, tray, safe target capture and insertion | Notepad and supported controls pass manual test matrix |
-| 5 | App SDK integration | AtelIer first, then MovieMaker and Designer apps |
-| 6 | App-specific context menu adapters | Each named app independently verified |
-| 7 | Android / iOS clients | Android IME and iOS-supported keyboard/app workflow tested |
+| 0 | Stabilize current host, engines, IPC and lifecycle | Reproducible clean Windows build; session, cancellation, shutdown, and disposal tests pass |
+| 1 | Recording overlay and Settings foundation | Visible listening/finalizing/cancel states; system theme behavior; accessible keyboard interaction |
+| 2 | UI Automation target capture | Process/window/element snapshot, protected-field rejection, and target revalidation tests pass |
+| 3 | Safe external insertion | Caret/selection preservation, no whole-field overwrite, clipboard race handling, fail-closed fallback |
+| 4 | Global Windows compatibility | Manual test matrix passes for Notepad, browser, Electron/chat, rich text, multiline, focus changes, and security boundaries |
+| 5 | SDK ergonomics and AtelIer integration | AtelIer receives transcript data via SDK; no global keystroke injection; runtime verified |
+| 6 | MovieMaker and Designer integrations | Each app has a tested adapter, vocabulary mapping, and UX states |
+| 7 | Context-menu adapters | Each named application individually supports and passes its own native menu test; no universal claim |
+| 8 | Model management and streaming improvements | Model catalog/license/checksum/storage UI; VAD/chunked inference measured for latency and quality |
+| 9 | Mobile clients | Android IME/app workflow and iOS-supported keyboard/app workflow independently tested |
 
-## Follow-up implementation issues
+## Tracked implementation issues
 
+- [#1 Native text-field context-menu integration](https://github.com/Maguro-JP/VoiceFlow/issues/1)
 - [#3 Local Whisper backend](https://github.com/Maguro-JP/VoiceFlow/issues/3)
 - [#4 Tray, global shortcut and recording overlay](https://github.com/Maguro-JP/VoiceFlow/issues/4)
 - [#5 Safe external text insertion](https://github.com/Maguro-JP/VoiceFlow/issues/5)
 - [#6 AtelIer SDK integration](https://github.com/Maguro-JP/VoiceFlow/issues/6)
-- [#1 Native text-field context-menu integration](https://github.com/Maguro-JP/VoiceFlow/issues/1)
 
-## Status discipline
+Issue titles may predate the current implementation state. Reconcile each issue with the snapshot above before closing it; code presence alone is not verification.
 
-Every item must be labeled as one of:
-- Implemented
-- Build-verified
-- Runtime-verified
-- App-integration-verified
-- Not implemented
+## Immediate priority
 
-Never promote an item to verified based only on code presence.
+1. Establish a reproducible Windows build and review current resource/session disposal paths.
+2. Implement recording overlay and Settings.
+3. Implement target snapshot/revalidation and safe insertion.
+4. Verify the global workflow on real Windows applications.
+5. Integrate AtelIer as the reference SDK client.
