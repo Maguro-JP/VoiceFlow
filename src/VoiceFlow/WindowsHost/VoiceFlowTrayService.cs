@@ -16,6 +16,7 @@ internal sealed class VoiceFlowTrayService : IDisposable
         _window = window;
         _menu = new Forms.ContextMenuStrip();
         _menu.Items.Add("VoiceFlowを開く", null, (_, _) => ShowWindow());
+        _menu.Items.Add("設定", null, (_, _) => ShowSettings());
         _menu.Items.Add(
             hotKeyRegistered ? "音声入力を開始 / 停止  Ctrl+Shift+Space" : "音声入力を開始 / 停止",
             null,
@@ -50,6 +51,13 @@ internal sealed class VoiceFlowTrayService : IDisposable
 
     private void ToggleRecognition() =>
         _window.Dispatcher.BeginInvoke(new Action(async () => await _window.ToggleRecognitionAsync()));
+
+    private void ShowSettings() =>
+        _window.Dispatcher.BeginInvoke(new Action(() =>
+        {
+            var settings = new SettingsWindow { Owner = _window };
+            settings.ShowDialog();
+        }));
 
     public void Dispose()
     {
