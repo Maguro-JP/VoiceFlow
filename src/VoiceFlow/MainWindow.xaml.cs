@@ -8,6 +8,7 @@ public partial class MainWindow : Window
 {
     private VoiceFlowRecognitionSession? _session;
     private RecordingOverlayWindow? _overlay;
+    private ExternalTextTargetSnapshot? _targetSnapshot;
     private string _transcript = "";
     private bool _toggleInProgress;
 
@@ -42,6 +43,9 @@ public partial class MainWindow : Window
 
         try
         {
+            // Capture the user's current target before any VoiceFlow UI interaction.
+            var targetCapture = ExternalTextTargetCapture.CaptureFocusedTarget();
+            _targetSnapshot = targetCapture.Target;
             _transcript = "";
             TranscriptText.Text = "聞き取った文章がここに表示されます。";
             InsertButton.IsEnabled = false;
@@ -77,6 +81,12 @@ public partial class MainWindow : Window
         try
         {
             _transcript = await service.StopAsync(session.SessionId, CancellationToken.None);
+            var targetStillFocused = _targetSnapshot is not null
+                && ExternalTextTargetCapture.TryRevalidateFocusedTarget(_targetSnapshot, out var targetReason);
+            if (_targetSnapshot is not null && !targetStillFocused)
+                StatusText.Text = "入力先が変わりました。認識結果はコピーして使用してください。";
+            else if (_targetSnapshot is not null)
+                StatusText.Text = "入力先を再確認しました。認識結果をコピーできます。";
             TranscriptText.Text = string.IsNullOrWhiteSpace(_transcript) ? "音声を認識できませんでした。" : _transcript;
             InsertButton.IsEnabled = !string.IsNullOrWhiteSpace(_transcript);
             StatusText.Text = "音声入力が終了しました";
@@ -128,6 +138,7 @@ public partial class MainWindow : Window
             MicHint.Text = "クリックして話す";
             MicButton.IsEnabled = true;
             HideRecordingOverlay();
+            _targetSnapshot = null;
         }
     }
 
@@ -138,6 +149,10 @@ public partial class MainWindow : Window
         _overlay.CancelRequested -= Overlay_CancelRequested;
         _overlay.StopRequested += Overlay_StopRequested;
         _overlay.CancelRequested += Overlay_CancelRequested;
+        var targetLabel = _targetSnapshot is null
+            ? "入力先未特定 · コピーして利用できます"
+            : $"入力先: {_targetSnapshot.ProcessName} / {_targetSnapshot.ControlTypeName}";
+        _overlay.SetTargetDescription(targetLabel);
         _overlay.SetListening();
         if (!_overlay.IsVisible)
             _overlay.Show();
