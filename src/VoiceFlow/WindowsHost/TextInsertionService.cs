@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Windows;
 
@@ -63,7 +62,7 @@ public static class TextInsertionService
         {
             clipboardBackup = Clipboard.GetDataObject();
         }
-        catch (Exception ex) when (ex is COMException or InvalidOperationException)
+        catch (Exception ex) when (ex is ExternalException or InvalidOperationException)
         {
             return new(false, TextInsertionStatus.ClipboardUnavailable,
                 $"クリップボードを退避できません: {ex.Message}");
