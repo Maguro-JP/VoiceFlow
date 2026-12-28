@@ -1,0 +1,55 @@
+using Drawing = System.Drawing;
+using Forms = System.Windows.Forms;
+
+namespace VoiceFlow.WindowsHost;
+
+internal sealed class VoiceFlowTrayService : IDisposable
+{
+    private readonly Forms.NotifyIcon _icon;
+    private readonly MainWindow _window;
+
+    public event EventHandler? ExitRequested;
+
+    public VoiceFlowTrayService(MainWindow window)
+    {
+        _window = window;
+        var menu = new Forms.ContextMenuStrip();
+        menu.Items.Add("VoiceFlowを開く", null, (_, _) => ShowWindow());
+        menu.Items.Add("音声入力を開始 / 停止  Ctrl+Shift+Space", null, (_, _) => ToggleRecognition());
+        menu.Items.Add(new Forms.ToolStripSeparator());
+        menu.Items.Add("終了", null, (_, _) => ExitRequested?.Invoke(this, EventArgs.Empty));
+
+        _icon = new Forms.NotifyIcon
+        {
+            Icon = Drawing.SystemIcons.Application,
+            Text = "VoiceFlow - Ctrl+Shift+Space",
+            ContextMenuStrip = menu,
+            Visible = true
+        };
+        _icon.DoubleClick += (_, _) => ShowWindow();
+    }
+
+    private void ShowWindow()
+    {
+        if (!_window.Dispatcher.CheckAccess())
+        {
+            _window.Dispatcher.BeginInvoke(new Action(ShowWindow));
+            return;
+        }
+
+        if (!_window.IsVisible)
+            _window.Show();
+        if (_window.WindowState == System.Windows.WindowState.Minimized)
+            _window.WindowState = System.Windows.WindowState.Normal;
+        _window.Activate();
+    }
+
+    private void ToggleRecognition() =>
+        _window.Dispatcher.BeginInvoke(new Action(async () => await _window.ToggleRecognitionAsync()));
+
+    public void Dispose()
+    {
+        _icon.Visible = false;
+        _icon.Dispose();
+    }
+}
