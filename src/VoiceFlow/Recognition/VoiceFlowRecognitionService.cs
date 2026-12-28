@@ -32,7 +32,7 @@ public sealed class VoiceFlowRecognitionService : IAsyncDisposable
             if (!engine.IsAvailable || !engine.SupportedLanguages.Contains(language, StringComparer.OrdinalIgnoreCase))
             {
                 await engine.DisposeAsync();
-                throw new InvalidOperationException($"No Windows speech recognizer is installed for {language}. Install the matching Windows speech resources or configure another engine.");
+                throw new InvalidOperationException($"The selected recognition engine is unavailable or does not support {language}. Check the engine configuration, model files, and installed speech resources.");
             }
 
             var session = new VoiceFlowRecognitionSession(engine, Guid.NewGuid().ToString("N"));
