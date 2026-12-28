@@ -1,35 +1,60 @@
 # VoiceFlow SDK Integration
 
-## Purpose
+The [Product & Technical Design](PRODUCT_SPEC.md) defines the product contract and security rules. This guide covers the current .NET SDK and the intended application integration pattern.
+
+## Purpose and ownership
 
 Use the VoiceFlow host as the shared microphone and speech-recognition service. Applications should not each implement their own microphone capture or speech engine.
 
+In **embedded mode**, the application owns its microphone button, listening/processing UI, transcript preview, and destination field. VoiceFlow returns text as data. Do not use global keyboard injection to populate an SDK-integrated app.
+
+In **global mode**, the Windows host captures and revalidates an external target before attempting insertion. These are separate flows and must not be conflated.
+
 ## Current SDK surface
 
-The initial .NET SDK project is `src/VoiceFlow.SDK`. It defines a versioned local named-pipe protocol and a `VoiceFlowClient` with:
+The initial SDK project is `src/VoiceFlow.SDK`. Its `VoiceFlowClient` currently exposes:
 - `PingAsync`
 - `GetStatusAsync`
 - `StartTranscriptionAsync`
 - `GetTranscriptionResultAsync`
-- `CancelTranscriptionAsync`
 - `StopTranscriptionAsync`
+- `CancelTranscriptionAsync`
 
-The Windows desktop host now handles ping/status, transcription start/stop and transcript polling. Start returns a session ID; polling returns confirmed segments plus the current hypothesis; stop returns the final transcript. The first recognition adapter uses Windows System.Speech and requires the requested language recognizer to be installed. Push-based IPC streaming and a local Whisper backend are still pending.
+The host implements ping/status, start/stop, cancellation, and polling. Start returns a session ID; polling returns the current transcript snapshot (confirmed text plus the current hypothesis); stop finalizes and returns the final transcript. The current transport is polling-based; push/event streaming is not implemented.
 
-## Intended application UX
+The host contains two local recognition adapters:
+- Windows System.Speech, which depends on installed Windows speech resources for the requested language.
+- Whisper.net / whisper.cpp CPU, which requires an installed local GGML model. The current adapter records locally and transcribes after stop; it is not true live partial recognition.
 
-Applications should use a native microphone button in their own input surfaces. Examples:
-- AtelIer: prompt composer, layer/name fields, artwork metadata and drawing instructions.
-- MovieMaker: script editor, subtitle editor, narration notes and editing prompt.
-- FashionDesigner / CharacterDesigner / 3DDesigner: design descriptions, dimensions, material notes and revision instructions.
+The small Whisper model downloader is an explicit operation with resumable transfer and SHA-256 verification. It is not automatically invoked. Runtime availability depends on OS, CPU instruction-set, VC++ runtime, model, and microphone prerequisites.
+
+## Recommended app UX
+
+- AtelIer: prompt composer, layer/name fields, artwork metadata, and drawing instructions.
+- MovieMaker: script editor, subtitle editor, narration notes, and editing prompts.
+- FashionDesigner / CharacterDesigner / 3DDesigner: design descriptions, dimensions, material notes, and revision instructions.
 - AIStudio: prompt editor and parameter descriptions.
 
-The application should receive recognized text as data and decide where to place it. Do not force global keyboard injection for app-integrated mode. For this first protocol version, call `StartTranscriptionAsync`, poll `GetTranscriptionResultAsync(sessionId)` while the user speaks, then call `StopTranscriptionAsync(sessionId)` to finalize, or `CancelTranscriptionAsync(sessionId)` to discard and cancel the session. Check `Success` and `ErrorCode` on every response.
+Each app should:
+1. Detect host availability and show a clear unavailable/disabled state.
+2. Start microphone capture only after an explicit user action.
+3. Display listening, finalizing/processing, partial-result, final-result, cancelled, and error states distinctly.
+4. Allow cancellation and avoid discarding confirmed text without user intent.
+5. Pass domain vocabulary hints (project names, tool terminology, character names) for that request/session only.
+6. Keep voice commands separate from dictated text; require an explicit mode or clear command affordance.
+7. Apply the returned final text to the app-owned destination field, preserving its own caret/selection behavior.
+8. Never send audio or transcripts to an external provider unless the user explicitly selects that provider.
 
 ## Minimal .NET usage
 
 ```csharp
-var voice = new VoiceFlow.SDK.VoiceFlowClient();
+using VoiceFlow.SDK;
+
+var voice = new VoiceFlowClient();
+var ping = await voice.PingAsync();
+if (!ping.Success)
+    throw new InvalidOperationException(ping.ErrorMessage ?? ping.ErrorCode);
+
 var start = await voice.StartTranscriptionAsync("ja-JP", vocabulary);
 if (!start.Success || start.SessionId is null)
     throw new InvalidOperationException(start.ErrorMessage ?? start.ErrorCode);
@@ -37,27 +62,31 @@ if (!start.Success || start.SessionId is null)
 while (userIsRecording)
 {
     var current = await voice.GetTranscriptionResultAsync(start.SessionId);
-    if (current.Success)
-        transcriptPreview.Text = current.Text ?? "";
+    if (!current.Success)
+        throw new InvalidOperationException(current.ErrorMessage ?? current.ErrorCode);
+
+    transcriptPreview.Text = current.Text ?? "";
 }
 
 var final = await voice.StopTranscriptionAsync(start.SessionId);
-if (final.Success)
-    promptTextBox.Text = final.Text ?? "";
+if (!final.Success)
+    throw new InvalidOperationException(final.ErrorMessage ?? final.ErrorCode);
+
+promptTextBox.Text = final.Text ?? "";
 ```
 
-This is polling-based and intended as an initial SDK surface. Push-based events and richer session state are planned. Cancellation is available through `CancelTranscriptionAsync`.
+The sample is illustrative: production apps must handle cancellation, host disconnects, session timeouts, and user edits that occur while recording. Verify the actual SDK signatures in the current source before copying the sample into a production project.
 
-## Integration principles
+## Error and lifecycle rules
 
-1. Detect host availability and show a clear disabled/unavailable state if it is not running.
-2. Request microphone capture only after an explicit user action.
-3. Display listening, processing, partial-result (polling), final-result and error states.
-4. Allow cancellation and never discard already confirmed text without user intent.
-5. Pass domain vocabulary hints (project names, tool terminology, character names) without changing the global dictionary.
-6. Keep voice commands separate from dictated text; require explicit mode selection or a clearly signaled command mode.
-7. Do not send audio or transcripts to external services unless the user has explicitly selected that provider.
+- Check `Success` and structured error fields on every response.
+- Treat session IDs as opaque and do not reuse them.
+- Stop and cancel are distinct: stop finalizes; cancel discards the active operation.
+- Handle host shutdown/restart and pipe disconnection without losing application state.
+- Do not assume that a session is recording merely because the start request was sent; confirm the returned state.
+- Do not assume partial text is final or immutable.
+- Do not keep microphone capture alive after the user leaves/cancels the relevant UI unless the user explicitly expects it.
 
 ## First-party rollout
 
-Start with AtelIer after the host protocol and streaming implementation are verified. Then reuse the same SDK in MovieMaker and the Designer applications.
+AtelIer is the reference integration. Validate the SDK contract and app UX there before rolling the same thin adapter pattern into MovieMaker and the Designer applications. Track implementation, build, runtime, and app-integration verification separately.
