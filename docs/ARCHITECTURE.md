@@ -15,7 +15,7 @@ VoiceFlow is a local-first voice input platform, not only a standalone dictation
 ## Windows input strategy
 
 Windows does not expose a supported universal extension point for inserting a custom command into every application's native text-field context menu. VoiceFlow therefore offers:
-- a global shortcut and tray command as the universal host entry points;
+- a Windows notification-area command and Ctrl+Shift+Space global hotkey as the universal host entry points (implemented; registration and lifecycle still require Windows runtime verification);
 - UI Automation inspection to identify editable targets and reject password/protected controls;
 - direct text insertion when the target exposes a supported automation pattern;
 - a clipboard-preserving paste fallback only when direct insertion is unavailable;
