@@ -15,7 +15,7 @@ public sealed class WhisperRecognitionEngine : IVoiceRecognitionEngine
     private readonly string _modelPath;
     private WaveInEvent? _capture;
     private WaveFileWriter? _waveWriter;
-    private MemoryStream? _audioStream;
+    private string? _audioFilePath;
     private TaskCompletionSource<bool>? _recordingStopped;
     private string _language = "ja";
     private bool _started;
@@ -48,9 +48,9 @@ public sealed class WhisperRecognitionEngine : IVoiceRecognitionEngine
                 _modelPath);
 
         _language = NormalizeLanguage(language);
-        var stream = new MemoryStream();
+        var audioFilePath = Path.Combine(Path.GetTempPath(), $"VoiceFlow-{Guid.NewGuid():N}.wav");
         var format = new WaveFormat(SampleRate, 16, 1);
-        var writer = new WaveFileWriter(stream, format);
+        var writer = new WaveFileWriter(audioFilePath, format);
         var capture = new WaveInEvent
         {
             WaveFormat = format,
@@ -76,7 +76,7 @@ public sealed class WhisperRecognitionEngine : IVoiceRecognitionEngine
 
         lock (_sync)
         {
-            _audioStream = stream;
+            _audioFilePath = audioFilePath;
             _waveWriter = writer;
             _capture = capture;
             _recordingStopped = stopped;
@@ -114,16 +114,16 @@ public sealed class WhisperRecognitionEngine : IVoiceRecognitionEngine
             await stopped.Task.WaitAsync(TimeSpan.FromSeconds(5), CancellationToken.None);
             cancellationToken.ThrowIfCancellationRequested();
 
-            MemoryStream audio;
+            string audioFilePath;
             lock (_sync)
             {
                 _waveWriter?.Flush();
                 _waveWriter?.Dispose();
                 _waveWriter = null;
-                audio = _audioStream ?? throw new InvalidOperationException("Audio capture buffer is unavailable.");
-                audio.Position = 0;
+                audioFilePath = _audioFilePath ?? throw new InvalidOperationException("Audio capture file is unavailable.");
             }
 
+            using var audio = File.OpenRead(audioFilePath);
             using var factory = WhisperFactory.FromPath(_modelPath);
             using var processor = factory.CreateBuilder()
                 .WithLanguage(_language)
@@ -171,7 +171,7 @@ public sealed class WhisperRecognitionEngine : IVoiceRecognitionEngine
     private void CleanupCapture()
     {
         WaveInEvent? capture;
-        MemoryStream? audio;
+        string? audioFilePath;
         lock (_sync)
         {
             capture = _capture;
@@ -179,8 +179,8 @@ public sealed class WhisperRecognitionEngine : IVoiceRecognitionEngine
             _recordingStopped = null;
             _waveWriter?.Dispose();
             _waveWriter = null;
-            audio = _audioStream;
-            _audioStream = null;
+            audioFilePath = _audioFilePath;
+            _audioFilePath = null;
             _started = false;
         }
 
@@ -189,7 +189,12 @@ public sealed class WhisperRecognitionEngine : IVoiceRecognitionEngine
             capture.Dispose();
         }
 
-        audio?.Dispose();
+        if (audioFilePath is not null)
+        {
+            try { File.Delete(audioFilePath); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
     }
 
     public async ValueTask DisposeAsync()
