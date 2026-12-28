@@ -65,4 +65,4 @@ Default model location:
 
 Alternatively set `VOICEFLOW_WHISPER_MODEL_PATH` to an existing GGML model file. Set `VOICEFLOW_ENGINE=whisper` to require Whisper, or `VOICEFLOW_ENGINE=windows` to force the Windows Speech adapter. If no model is installed and no engine is forced, VoiceFlow falls back to Windows Speech.
 
-The current Whisper adapter is stop-to-transcribe, not true live partial recognition. Model acquisition, checksum verification, resumable downloads, device selection, and live chunked inference remain follow-up work.
+The current Whisper adapter is stop-to-transcribe, not true live partial recognition. Captured audio is written to a temporary local WAV file and deleted after processing or cancellation. The bundled CPU runtime requires Windows 11 / Windows Server 2022 or later; x64 also requires AVX, AVX2, FMA and F16C CPU support. Model acquisition, checksum verification, resumable downloads, device selection, and live chunked inference remain follow-up work.
