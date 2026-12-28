@@ -74,7 +74,7 @@ public static class TextInsertionService
         {
             Clipboard.SetText(text, TextDataFormat.UnicodeText);
         }
-        catch (Exception ex) when (ex is COMException or InvalidOperationException)
+        catch (Exception ex) when (ex is ExternalException or InvalidOperationException)
         {
             return new(false, TextInsertionStatus.ClipboardUnavailable,
                 $"認識結果をクリップボードに設定できません: {ex.Message}");
@@ -89,6 +89,17 @@ public static class TextInsertionService
                 restored
                     ? $"貼り付け直前に入力先が変わりました: {reason}"
                     : $"入力先が変わり、クリップボードも安全に復元できませんでした: {reason}");
+        }
+
+        // Recheck the HWND owner and class immediately before crossing the process
+        // boundary. UIA identity checks alone do not protect against HWND reuse.
+        if (!IsCapturedNativeWindowValid(target))
+        {
+            var restored = TryRestoreClipboard(clipboardBackup, text, sequenceAfterWrite);
+            return new(false, restored ? TextInsertionStatus.TargetChanged : TextInsertionStatus.ClipboardRestoreFailed,
+                restored
+                    ? "貼り付け直前に入力欄のウィンドウ識別情報が変わりました。"
+                    : "入力欄の識別情報が変わり、クリップボードも安全に復元できませんでした。");
         }
 
         var sendResult = SendMessageTimeout(
@@ -115,6 +126,23 @@ public static class TextInsertionService
 
         return new(true, TextInsertionStatus.InsertedClipboardChanged,
             "入力欄には挿入しました。処理中にクリップボードが変更されたため、他のアプリのコピー内容を保護して復元は行いませんでした。");
+    }
+
+    private static bool IsCapturedNativeWindowValid(ExternalTextTargetSnapshot target)
+    {
+        var hwnd = target.ElementWindowHandle;
+        if (hwnd == IntPtr.Zero || !IsWindow(hwnd))
+            return false;
+
+        GetWindowThreadProcessId(hwnd, out var processId);
+        if (processId != (uint)target.ProcessId)
+            return false;
+
+        var className = new System.Text.StringBuilder(256);
+        var length = GetClassName(hwnd, className, className.Capacity);
+        return length > 0
+            && string.Equals(className.ToString(), target.WindowClassName, StringComparison.Ordinal)
+            && IsSupportedNativeEditClass(className.ToString());
     }
 
     private static bool IsSupportedNativeEditClass(string className) =>
@@ -154,6 +182,9 @@ public static class TextInsertionService
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint processId);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern int GetClassName(IntPtr hwnd, System.Text.StringBuilder className, int maxCount);
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern uint GetClipboardSequenceNumber();
