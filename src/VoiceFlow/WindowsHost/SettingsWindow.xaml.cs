@@ -19,7 +19,7 @@ public partial class SettingsWindow : Window
     {
         var installed = _modelManager.IsSmallModelInstalled();
         ModelStatusText.Text = installed
-            ? "インストール済み · SHA-256検証済み。次回の音声入力からWhisperを選択できます。"
+            ? "インストール済み · SHA-256検証済み。対応するWhisper CPUランタイムが利用可能な場合、次回の音声入力から自動選択されます。"
             : "未インストール。ダウンロード後にSHA-256を検証してから利用可能になります。";
         DownloadButton.IsEnabled = !installed && _downloadCancellation is null;
         if (installed)
