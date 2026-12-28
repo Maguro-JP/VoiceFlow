@@ -21,6 +21,7 @@ Never promote a status without corresponding evidence.
 | WPF host scaffold | Implemented | Build/runtime unverified |
 | Versioned named-pipe protocol and .NET SDK | Implemented | Build/integration unverified |
 | Runnable .NET SDK console sample | Implemented | Build/runtime unverified |
+| Initial Settings window and explicit model download UI | Implemented | Build/runtime unverified |
 | System.Speech adapter | Implemented | Runtime depends on installed language resources; unverified |
 | Whisper CPU adapter | Implemented; stop-to-transcribe | Runtime/model/accuracy unverified |
 | Explicit resumable model downloader + SHA-256 | Implemented | Network interruption/resume test unverified |
