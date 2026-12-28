@@ -15,9 +15,9 @@ public partial class MainWindow : Window
 
     public MainWindow() => InitializeComponent();
 
-    private async void MicButton_Click(object sender, RoutedEventArgs e) => await ToggleRecognitionAsync();
+    private async void MicButton_Click(object sender, RoutedEventArgs e) => await ToggleRecognitionAsync(captureExternalTarget: false);
 
-    public async Task ToggleRecognitionAsync()
+    public async Task ToggleRecognitionAsync(bool captureExternalTarget = true)
     {
         if (_toggleInProgress)
             return;
@@ -26,7 +26,7 @@ public partial class MainWindow : Window
         try
         {
             if (_session is null)
-                await StartRecognitionAsync();
+                await StartRecognitionAsync(captureExternalTarget);
             else
                 await StopRecognitionAsync();
         }
@@ -36,7 +36,7 @@ public partial class MainWindow : Window
         }
     }
 
-    private async Task StartRecognitionAsync()
+    private async Task StartRecognitionAsync(bool captureExternalTarget)
     {
         var service = ((App)Application.Current).RecognitionService;
         if (service is null)
@@ -44,10 +44,20 @@ public partial class MainWindow : Window
 
         try
         {
-            // Capture the user's current target before any VoiceFlow UI interaction.
-            var targetCapture = ExternalTextTargetCapture.CaptureFocusedTarget();
-            _targetSnapshot = targetCapture.Target;
-            _targetCaptureMessage = targetCapture.Message;
+            // A global hotkey/tray invocation captures the external control before VoiceFlow changes focus.
+            // Starting from the visible main window cannot reliably recover the previously focused app,
+            // so that path deliberately stays in transcript/copy mode.
+            if (captureExternalTarget)
+            {
+                var targetCapture = ExternalTextTargetCapture.CaptureFocusedTarget();
+                _targetSnapshot = targetCapture.Target;
+                _targetCaptureMessage = targetCapture.Message;
+            }
+            else
+            {
+                _targetSnapshot = null;
+                _targetCaptureMessage = "メイン画面から開始しました。外部入力先は取得していません。";
+            }
             _transcript = "";
             TranscriptText.Text = "聞き取った文章がここに表示されます。";
             InsertButton.IsEnabled = false;
