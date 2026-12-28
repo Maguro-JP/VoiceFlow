@@ -159,6 +159,28 @@ public static class ExternalTextTargetCapture
                 return false;
             }
 
+            if (current.ControlType.Id != snapshot.ControlTypeId)
+            {
+                reason = "入力欄の種類が変わりました。";
+                return false;
+            }
+
+            if (focused.TryGetCurrentPattern(ValuePattern.Pattern, out var valueObject)
+                && valueObject is ValuePattern valuePattern
+                && valuePattern.Current.IsReadOnly)
+            {
+                reason = "入力欄が読み取り専用に変わりました。";
+                return false;
+            }
+
+            if (focused.TryGetCurrentPattern(LegacyIAccessiblePattern.Pattern, out var legacyObject)
+                && legacyObject is LegacyIAccessiblePattern legacy
+                && (legacy.Current.State & StateSystemReadonly) != 0)
+            {
+                reason = "入力欄が読み取り専用に変わりました。";
+                return false;
+            }
+
             var currentRoot = current.NativeWindowHandle != 0
                 ? GetAncestor(new IntPtr(current.NativeWindowHandle), GaRoot)
                 : IntPtr.Zero;
