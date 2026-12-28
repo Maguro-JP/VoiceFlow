@@ -289,15 +289,17 @@ As of the current feature branch review:
 - Whisper.net / whisper.cpp CPU adapter with local temporary WAV capture and stop-to-transcribe behavior.
 - Explicit resumable small-model downloader with SHA-256 verification.
 - Tray resident mode and Ctrl+Shift+Space hotkey registration logic.
+- Initial Settings window reachable from the main window and tray; explicit Whisper small-model download with progress, cancellation, resume support, and post-download SHA-256 verification.
 - Compact non-activating recording overlay with listening, finalizing, stop, cancel, and transcript states.
 - Initial UI Automation target capture through focused-element ancestors, without reading input contents.
 - Password/disabled/known-read-only rejection and process/window/runtime-ID revalidation after transcription.
 - Conservative synchronous WM_PASTE insertion for a whitelist of native Win32 Edit/RichEdit classes, with clipboard backup and sequence-number checks before restoration. Unsupported controls remain copy-only.
 
 ### Not implemented
+- Complete Settings experience (engine selection, microphone/device controls, shortcut configuration, appearance, integrations, privacy/diagnostics pages); current settings UI only manages the Whisper small model.
 - Generalized external text insertion for browser/Electron/WPF/WinUI/custom controls.
 - Caret/selection capture and restoration for non-native controls.
-- Polished Settings UI.
+- Full Settings categories for Appearance, Audio, Shortcuts, Integrations, Privacy, and Diagnostics; the initial Recognition & Models panel is implemented but not runtime-verified.
 - Persistent push/event streaming.
 - Model catalog, model selection, and storage management UI.
 - Live chunked recognition, VAD, GPU acceleration.
