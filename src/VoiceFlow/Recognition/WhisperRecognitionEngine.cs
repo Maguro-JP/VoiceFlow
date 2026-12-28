@@ -1,5 +1,7 @@
 using System.Globalization;
 using NAudio.Wave;
+using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics.X86;
 using Whisper.net;
 
 namespace VoiceFlow.Recognition;
@@ -32,9 +34,22 @@ public sealed class WhisperRecognitionEngine : IVoiceRecognitionEngine
     public event EventHandler<RecognitionTextEventArgs>? FinalResult;
     public event EventHandler<RecognitionErrorEventArgs>? Error;
 
-    public bool IsAvailable => File.Exists(_modelPath);
+    public bool IsAvailable => File.Exists(_modelPath) && IsRuntimeSupported;
     public string EngineId => "whisper.cpp-local";
-    public IReadOnlyList<string> SupportedLanguages => ["ja-JP", "en-US", "auto"];
+    public IReadOnlyList<string> SupportedLanguages =>
+        ["ja-JP", "en-US", "zh-CN", "zh-TW", "ko-KR", "fr-FR", "de-DE", "es-ES", "it-IT", "pt-BR", "ru-RU", "ar-SA", "hi-IN", "auto"];
+
+    private static bool IsRuntimeSupported
+    {
+        get
+        {
+            if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 20348))
+                return false;
+
+            return RuntimeInformation.ProcessArchitecture != Architecture.X64
+                || (Avx.IsSupported && Avx2.IsSupported && Fma.IsSupported && F16c.IsSupported);
+        }
+    }
 
     public Task StartAsync(string language, IReadOnlyList<string>? vocabulary, CancellationToken cancellationToken)
     {
@@ -46,6 +61,9 @@ public sealed class WhisperRecognitionEngine : IVoiceRecognitionEngine
             throw new FileNotFoundException(
                 $"Whisper model was not found. Place a GGML model at '{_modelPath}' or set VOICEFLOW_WHISPER_MODEL_PATH.",
                 _modelPath);
+        if (!IsRuntimeSupported)
+            throw new PlatformNotSupportedException(
+                "The bundled Whisper CPU runtime requires Windows 11 or Windows Server 2022 or later. On x64, AVX, AVX2, FMA and F16C CPU support is also required.");
 
         _language = NormalizeLanguage(language);
         var audioFilePath = Path.Combine(Path.GetTempPath(), $"VoiceFlow-{Guid.NewGuid():N}.wav");
