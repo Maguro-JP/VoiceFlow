@@ -37,6 +37,15 @@
                 <Button x:Name="StopButton" Content="停止して確定" Click="StopButton_Click"
                         Padding="14,7" Background="#8067F5"
                         Foreground="White" BorderBrush="#8067F5" FontWeight="SemiBold"/>
+                <Button x:Name="PasteButton" Content="入力欄に挿入" Click="PasteButton_Click"
+                        Padding="13,7" Margin="0,0,8,0" Background="#8067F5"
+                        Foreground="White" Visibility="Collapsed"/>
+                <Button x:Name="CopyButton" Content="コピー" Click="CopyButton_Click"
+                        Padding="13,7" Margin="0,0,8,0" Background="#292D3D"
+                        Foreground="#E6E7EF" Visibility="Collapsed"/>
+                <Button x:Name="CloseButton" Content="閉じる" Click="CloseButton_Click"
+                        Padding="13,7" Background="#292D3D"
+                        Foreground="#E6E7EF" Visibility="Collapsed"/>
             </StackPanel>
         </Grid>
     </Border>
