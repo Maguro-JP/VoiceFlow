@@ -24,9 +24,10 @@ Never promote a status without corresponding evidence.
 | Whisper CPU adapter | Implemented; stop-to-transcribe | Runtime/model/accuracy unverified |
 | Explicit resumable model downloader + SHA-256 | Implemented | Network interruption/resume test unverified |
 | Tray and Ctrl+Shift+Space hotkey | Implemented | Windows lifecycle/hotkey conflict unverified |
-| Recording overlay and Settings | Not implemented | — |
-| UIA target capture/revalidation | Not implemented | — |
+| Recording overlay | Implemented in code | Build/runtime/UX verification unverified |
+| UIA target capture/revalidation | Initial implementation in code | Build/runtime and app compatibility unverified |
 | Safe insertion and clipboard preservation | Not implemented | — |
+| Settings UI | Not implemented | — |
 | Push/event IPC streaming | Not implemented | — |
 | Model catalog and management UI | Not implemented | — |
 | AtelIer and other app integrations | Not implemented | — |
@@ -40,8 +41,8 @@ The current development environment has no .NET SDK, so a successful build has n
 | Phase | Scope | Exit criteria |
 |---|---|---|
 | 0 | Stabilize current host, engines, IPC and lifecycle | Reproducible clean Windows build; session, cancellation, shutdown, and disposal tests pass |
-| 1 | Recording overlay and Settings foundation | Visible listening/finalizing/cancel states; system theme behavior; accessible keyboard interaction |
-| 2 | UI Automation target capture | Process/window/element snapshot, protected-field rejection, and target revalidation tests pass |
+| 1 | Complete and verify recording overlay; build Settings foundation | Clean build; visible listening/finalizing/cancel states; system theme behavior; accessible keyboard interaction |
+| 2 | Verify UI Automation target capture | Process/window/element snapshot, protected-field rejection, and target revalidation tests pass on real apps |
 | 3 | Safe external insertion | Caret/selection preservation, no whole-field overwrite, clipboard race handling, fail-closed fallback |
 | 4 | Global Windows compatibility | Manual test matrix passes for Notepad, browser, Electron/chat, rich text, multiline, focus changes, and security boundaries |
 | 5 | SDK ergonomics and AtelIer integration | AtelIer receives transcript data via SDK; no global keystroke injection; runtime verified |
@@ -63,7 +64,7 @@ Issue titles may predate the current implementation state. Reconcile each issue 
 ## Immediate priority
 
 1. Establish a reproducible Windows build and review current resource/session disposal paths.
-2. Implement recording overlay and Settings.
-3. Implement target snapshot/revalidation and safe insertion.
+2. Verify overlay non-activation, cancel/stop lifecycle, and UIA target identity on real Windows apps.
+3. Implement safe insertion with caret/selection preservation and clipboard race handling.
 4. Verify the global workflow on real Windows applications.
 5. Integrate AtelIer as the reference SDK client.
