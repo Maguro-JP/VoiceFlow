@@ -42,6 +42,16 @@ VoiceFlow is a local-first, Windows-first voice input platform. It is designed t
 
 **Not verified:** clean Windows build, host runtime lifecycle, microphone capture, Whisper native runtime and Japanese accuracy, model-download interruption recovery, or application integration. The current development environment does not have the .NET SDK, so code presence must not be reported as a successful build.
 
+## Windows build verification
+
+On Windows with the .NET 8 SDK installed, run the repository verification script from PowerShell:
+
+```powershell
+.\\scripts\\verify-windows.ps1
+```
+
+The script restores and builds both the WPF host and SDK console sample. A successful build does not replace the runtime and per-application checks listed in [Issue #7](https://github.com/Maguro-JP/VoiceFlow/issues/7).
+
 ## Development baseline
 
 - Host: .NET 8 WPF / C#
