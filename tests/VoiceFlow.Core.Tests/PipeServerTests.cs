@@ -1,0 +1,101 @@
+using System.IO.Pipes;
+using VoiceFlow.Recognition;
+using VoiceFlow.SDK;
+
+namespace VoiceFlow.Core.Tests;
+
+public class PipeServerTests
+{
+    private static readonly TimeSpan Limit = TimeSpan.FromSeconds(10);
+    private readonly string _pipeName = $"VoiceFlow.Tests.{Guid.NewGuid():N}";
+
+    [Fact]
+    public async Task Client_can_poll_and_cancel_while_another_request_is_transcribing()
+    {
+        var engine = new FakeEngine
+        {
+            OnStop = async token =>
+            {
+                await Task.Delay(Timeout.Infinite, token);
+                return "";
+            }
+        };
+        await using var service = new VoiceFlowRecognitionService(() => engine);
+        var server = new VoiceFlowPipeServer(service, _pipeName);
+        server.Start();
+        var client = new VoiceFlowClient(_pipeName);
+
+        var started = await client.StartTranscriptionAsync().WaitAsync(Limit);
+        Assert.True(started.Success, started.ErrorMessage);
+        var stop = client.StopTranscriptionAsync(started.SessionId!);
+        await engine.StopEntered.Task.WaitAsync(Limit);
+        engine.EmitPartial("途中");
+
+        Assert.Equal("途中", (await client.GetTranscriptionResultAsync(started.SessionId!).WaitAsync(Limit)).Text);
+        Assert.True((await client.CancelTranscriptionAsync(started.SessionId!).WaitAsync(Limit)).Success);
+        Assert.Equal("transcription_cancelled", (await stop.WaitAsync(Limit)).ErrorCode);
+        await server.StopAsync().WaitAsync(Limit);
+    }
+
+    [Fact]
+    public async Task Stop_may_outlast_the_ordinary_request_timeout()
+    {
+        var engine = new FakeEngine
+        {
+            OnStop = async token =>
+            {
+                await Task.Delay(1500, token);
+                return "長い録音";
+            }
+        };
+        await using var service = new VoiceFlowRecognitionService(() => engine);
+        var server = new VoiceFlowPipeServer(service, _pipeName);
+        server.Start();
+        var client = new VoiceFlowClient(_pipeName, timeout: TimeSpan.FromSeconds(1));
+
+        var started = await client.StartTranscriptionAsync();
+        Assert.Equal("長い録音", (await client.StopTranscriptionAsync(started.SessionId!)).Text);
+        await server.StopAsync().WaitAsync(Limit);
+    }
+
+    [Fact]
+    public async Task Clients_that_disconnect_do_not_stop_the_server()
+    {
+        await using var service = new VoiceFlowRecognitionService(() => new FakeEngine());
+        var server = new VoiceFlowPipeServer(service, _pipeName);
+        server.Start();
+        for (var i = 0; i < 10; i++)
+        {
+            await using var pipe = new NamedPipeClientStream(".", _pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
+            await pipe.ConnectAsync(5000);
+        }
+
+        // Repeated because a host that closes first used to fail only some of the calls.
+        var client = new VoiceFlowClient(_pipeName);
+        for (var i = 0; i < 200; i++)
+            Assert.True((await client.PingAsync()).Success);
+        await server.StopAsync().WaitAsync(Limit);
+    }
+
+    [Fact]
+    public async Task Server_can_be_stopped_by_a_blocked_ui_thread()
+    {
+        await using var service = new VoiceFlowRecognitionService(() => new FakeEngine());
+        var finished = new TaskCompletionSource<bool>();
+        var thread = new Thread(() =>
+        {
+            // Continuations posted here never run, like a UI thread that is waiting for shutdown.
+            SynchronizationContext.SetSynchronizationContext(new NeverRunsContext());
+            var server = new VoiceFlowPipeServer(service, _pipeName);
+            server.Start();
+            finished.SetResult(Task.Run(server.StopAsync).Wait(Limit));
+        }) { IsBackground = true };
+        thread.Start();
+        Assert.True(await finished.Task.WaitAsync(Limit * 2));
+    }
+
+    private sealed class NeverRunsContext : SynchronizationContext
+    {
+        public override void Post(SendOrPostCallback callback, object? state) { }
+    }
+}

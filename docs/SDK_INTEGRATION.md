@@ -20,7 +20,7 @@ The initial SDK project is `src/VoiceFlow.SDK`. Its `VoiceFlowClient` currently 
 - `StopTranscriptionAsync`
 - `CancelTranscriptionAsync`
 
-The host implements ping/status, start/stop, cancellation, and polling. Start returns a session ID; polling returns the current transcript snapshot (confirmed text plus the current hypothesis); stop finalizes and returns the final transcript. The current transport is polling-based; push/event streaming is not implemented.
+The host implements ping/status, start/stop, cancellation, and polling. Start returns a session ID; polling returns the current transcript snapshot (confirmed text plus the current hypothesis); stop finalizes and returns the final transcript. Stopping a long recording can take minutes, so it uses a separate `transcriptionTimeout` (10 minutes by default). Polling and cancelling keep working meanwhile; a cancelled stop returns the error code `transcription_cancelled`. The current transport is polling-based; push/event streaming is not implemented.
 
 The host contains two local recognition adapters:
 - Windows System.Speech, which depends on installed Windows speech resources for the requested language.

@@ -12,12 +12,25 @@ public partial class SettingsWindow : Window
     public SettingsWindow()
     {
         InitializeComponent();
-        RefreshModelStatus();
+        DownloadButton.IsEnabled = false;
+        Loaded += async (_, _) => await RefreshModelStatusAsync();
     }
 
-    private void RefreshModelStatus()
+    private async Task RefreshModelStatusAsync()
     {
-        var installed = _modelManager.IsSmallModelInstalled();
+        // Hashing the 488 MB model takes seconds, so keep it off the UI thread.
+        bool installed;
+        try
+        {
+            installed = await Task.Run(_modelManager.IsSmallModelInstalled);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            ModelStatusText.Text = $"モデルの状態を確認できません: {ex.Message}";
+            DownloadButton.IsEnabled = true;
+            return;
+        }
+
         ModelStatusText.Text = installed
             ? "インストール済み · SHA-256検証済み。対応するWhisper CPUランタイムが利用可能な場合、次回の音声入力から自動選択されます。"
             : "未インストール。ダウンロード後にSHA-256を検証してから利用可能になります。";
@@ -61,9 +74,10 @@ public partial class SettingsWindow : Window
             _downloadCancellation.Dispose();
             _downloadCancellation = null;
             CancelButton.Visibility = Visibility.Collapsed;
-            RefreshModelStatus();
             if (_closeAfterDownload)
-                Dispatcher.BeginInvoke(new Action(Close));
+                _ = Dispatcher.BeginInvoke(new Action(Close));
+            else
+                await RefreshModelStatusAsync();
         }
     }
 

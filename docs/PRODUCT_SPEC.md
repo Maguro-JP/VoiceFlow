@@ -80,7 +80,7 @@ Windows is the first delivery platform. Android and iOS are separate future clie
 
 ### Windows
 
-- First-class host: Windows desktop, .NET 8 WPF.
+- First-class host: Windows desktop, .NET 10 WPF.
 - Local IPC: named pipes, restricted to the current machine and authorized local users/processes.
 - Global entry points: tray and RegisterHotKey.
 - External control inspection: UI Automation, with app-specific adapters where UIA is insufficient.
@@ -120,7 +120,7 @@ The core must not depend on WPF, Win32 focus APIs, UI Automation, or application
 
 Initial local adapters:
 - **Windows System.Speech:** depends on installed Windows speech recognizers/language resources; runtime availability must be checked.
-- **Whisper.net / whisper.cpp CPU:** local model file required; current implementation records 16 kHz mono audio to a temporary WAV and transcribes after stop. Segment events during inference are not live streaming.
+- **Whisper.net / whisper.cpp CPU:** local model file required; current implementation records 16 kHz mono audio in memory and transcribes after stop. Segment events during inference are not live streaming.
 
 Engine contract should expose:
 - stable engine identifier and display name;
@@ -275,18 +275,18 @@ Recognition test matrix:
 - cancellation during capture and finalization;
 - missing model, corrupt model, insufficient disk, unsupported CPU, and missing Windows speech resources.
 
-No feature may be marked runtime-verified without test evidence from a supported Windows machine. The current development environment without the .NET SDK cannot establish build or runtime success.
+No feature may be marked runtime-verified without test evidence from a supported Windows machine. A compile check or a test run on Linux does not count as Windows runtime evidence.
 
 ## 11. Current implementation snapshot
 
 As of the current feature branch review:
 
-### Implemented in code (not yet build/runtime verified)
+### Implemented in code (builds cleanly; Windows runtime not yet verified)
 - WPF host scaffold and initial UI.
 - Versioned named-pipe protocol and .NET SDK client.
 - Host ping/status/start/poll/stop/cancel operations.
 - Recognition-engine abstraction and Windows System.Speech adapter.
-- Whisper.net / whisper.cpp CPU adapter with local temporary WAV capture and stop-to-transcribe behavior.
+- Whisper.net / whisper.cpp CPU adapter with in-memory capture and stop-to-transcribe behavior.
 - Explicit resumable small-model downloader with SHA-256 verification.
 - Tray resident mode and Ctrl+Shift+Space hotkey registration logic.
 - Initial Settings window reachable from the main window and tray; explicit Whisper small-model download with progress, cancellation, resume support, and post-download SHA-256 verification.
@@ -309,11 +309,10 @@ As of the current feature branch review:
 - Release packaging and update flow.
 
 ### Not verified
-- Clean .NET build.
 - Windows host startup/shutdown and tray lifecycle on a real machine.
 - Hotkey registration under conflict and different desktop states.
 - Microphone capture on supported hardware.
-- Whisper native runtime loading and Japanese recognition accuracy.
+- Whisper native runtime loading on Windows, and Japanese accuracy with real microphones and speakers. On Linux, the same engine code transcribes synthesized Japanese speech correctly.
 - Model download/resume behavior against real network interruptions.
 - UI Automation target capture/revalidation (code implemented, runtime and per-app compatibility unverified).
 - Generalized external insertion for browser/Electron/custom controls and non-native caret/selection handling (not implemented).

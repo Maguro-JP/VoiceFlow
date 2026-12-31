@@ -1,7 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net8.0-windows</TargetFramework>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <!-- Allows compile checks on non-Windows machines. The app itself still runs on Windows only. -->
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
     <Nullable>enable</Nullable>
@@ -11,16 +13,17 @@
     <RootNamespace>VoiceFlow</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
-    <Reference Include="UIAutomationClient" />
-    <Reference Include="UIAutomationTypes" />
+    <!-- Windows Forms is used only for the tray icon. Its global usings clash with the WPF type names. -->
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+    <Using Include="System.IO" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="System.Speech" Version="8.0.0" />
-    <PackageReference Include="Whisper.net" Version="1.9.6" />
     <PackageReference Include="Whisper.net.Runtime" Version="1.9.6" />
     <PackageReference Include="NAudio" Version="2.2.1" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="..\VoiceFlow.SDK\VoiceFlow.SDK.csproj" />
+    <ProjectReference Include="..\VoiceFlow.Core\VoiceFlow.Core.csproj" />
   </ItemGroup>
 </Project>

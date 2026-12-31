@@ -14,14 +14,16 @@ public sealed class VoiceFlowClient
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private readonly string _pipeName;
     private readonly TimeSpan _timeout;
+    private readonly TimeSpan _transcriptionTimeout;
 
-    public VoiceFlowClient(string pipeName = VoiceFlowProtocol.DefaultPipeName, TimeSpan? timeout = null)
+    public VoiceFlowClient(string pipeName = VoiceFlowProtocol.DefaultPipeName, TimeSpan? timeout = null, TimeSpan? transcriptionTimeout = null)
     {
         if (string.IsNullOrWhiteSpace(pipeName))
             throw new ArgumentException("Pipe name is required.", nameof(pipeName));
 
         _pipeName = pipeName;
         _timeout = timeout ?? TimeSpan.FromSeconds(20);
+        _transcriptionTimeout = transcriptionTimeout ?? TimeSpan.FromMinutes(10);
     }
 
     public Task<VoiceFlowResponse> PingAsync(CancellationToken cancellationToken = default) =>
@@ -74,6 +76,10 @@ public sealed class VoiceFlowClient
             SessionId: sessionId), cancellationToken);
     }
 
+    /// <summary>
+    /// Stops recording and waits for the final transcript. This may take minutes for long
+    /// recordings, so it uses the separate transcription timeout.
+    /// </summary>
     public Task<VoiceFlowResponse> StopTranscriptionAsync(
         string sessionId,
         CancellationToken cancellationToken = default)
@@ -85,13 +91,14 @@ public sealed class VoiceFlowClient
             VoiceFlowProtocol.CurrentVersion,
             Guid.NewGuid().ToString("N"),
             VoiceFlowCommands.StopTranscription,
-            SessionId: sessionId), cancellationToken);
+            SessionId: sessionId), cancellationToken, _transcriptionTimeout);
     }
 
-    private async Task<VoiceFlowResponse> SendAsync(VoiceFlowRequest request, CancellationToken cancellationToken)
+    private async Task<VoiceFlowResponse> SendAsync(
+        VoiceFlowRequest request, CancellationToken cancellationToken, TimeSpan? timeout = null)
     {
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeoutCts.CancelAfter(_timeout);
+        timeoutCts.CancelAfter(timeout ?? _timeout);
         await using var pipe = new NamedPipeClientStream(
             ".",
             _pipeName,
@@ -100,11 +107,12 @@ public sealed class VoiceFlowClient
 
         await pipe.ConnectAsync(timeoutCts.Token).ConfigureAwait(false);
 
-        await using var writer = new StreamWriter(pipe, new UTF8Encoding(false), 1024, leaveOpen: true) { AutoFlush = true };
         using var reader = new StreamReader(pipe, Encoding.UTF8, detectEncodingFromByteOrderMarks: false, bufferSize: 1024, leaveOpen: true);
 
+        // Write directly instead of through a StreamWriter: disposing one flushes the pipe, which throws
+        // when the host has already replied and closed it, turning a successful call into a failure.
         var json = JsonSerializer.Serialize(request, JsonOptions);
-        await writer.WriteLineAsync(json.AsMemory(), timeoutCts.Token).ConfigureAwait(false);
+        await pipe.WriteAsync(Encoding.UTF8.GetBytes(json + "\n"), timeoutCts.Token).ConfigureAwait(false);
 
         var responseLine = await reader.ReadLineAsync(timeoutCts.Token).ConfigureAwait(false);
         if (string.IsNullOrWhiteSpace(responseLine))

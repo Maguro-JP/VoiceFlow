@@ -19,45 +19,74 @@ VoiceFlow is a local-first, Windows-first voice input platform. It is designed t
 
 ## Repository layout
 
-- `src/VoiceFlow` — Windows WPF host and recognition implementation.
+- `src/VoiceFlow` — Windows WPF host: UI, microphone, tray, shortcut and text insertion.
+- `src/VoiceFlow.Core` — platform-neutral sessions, Whisper transcription, model download and SDK server.
 - `src/VoiceFlow.SDK` — .NET SDK and versioned local IPC contract.
 - `samples/VoiceFlow.SDK.Sample` — runnable console example for embedded SDK start/poll/stop/cancel flow.
+- `tests/VoiceFlow.Core.Tests` — automated tests.
 - `docs/PRODUCT_SPEC.md` — consolidated product and technical specification.
 - `docs/ARCHITECTURE.md` — implementation architecture.
 - `docs/SDK_INTEGRATION.md` — application integration guide.
 - `docs/ROADMAP.md` — delivery phases and verification gates.
 
-## Current implementation snapshot
+## How dictation works
 
-**Implemented in code (build/runtime not yet verified):**
-- WPF host scaffold and initial UI.
-- Versioned named-pipe protocol and .NET SDK client.
-- Host ping/status/start/poll/stop/cancel operations.
-- Recognition-engine abstraction, Windows System.Speech adapter, and local Whisper.net/whisper.cpp CPU adapter.
-- Explicit resumable Whisper small-model download with SHA-256 verification; no automatic download.
-- Tray resident mode and Ctrl+Shift+Space global shortcut registration logic.
-- Initial Settings window with explicit Whisper model download, progress, cancellation, and checksum verification.
-
-**Implemented in code, not build/runtime verified:** compact non-activating recording overlay; UI Automation target capture and revalidation; conservative synchronous WM_PASTE adapter for verified native Win32 Edit/RichEdit controls with clipboard backup and sequence-number race checks. Unsupported controls (including browser/Electron/custom controls) remain copy-only. **Not implemented:** generalized insertion for other controls, complete Settings pages (engine/audio/appearance/shortcuts/integrations), push-based IPC streaming, full model catalog/selection UI, live chunked inference/VAD, GPU acceleration, per-app context-menu adapters, first-party app integrations, Android/iOS clients, and release packaging.
-
-**Not verified:** clean Windows build, host runtime lifecycle, microphone capture, Whisper native runtime and Japanese accuracy, model-download interruption recovery, or application integration. The current development environment does not have the .NET SDK, so code presence must not be reported as a successful build.
-
-## Windows build verification
-
-On Windows with the .NET 8 SDK installed, run the repository verification script from PowerShell:
-
-```powershell
-.\\scripts\\verify-windows.ps1
+```mermaid
+flowchart LR
+    Trigger["Mic button / tray / Ctrl+Shift+Space"] --> Record["Record microphone in memory"]
+    SDK["App using VoiceFlow.SDK"] -->|named pipe| Record
+    Record --> Silent{"Silent?"}
+    Silent -->|yes| Nothing["No text"]
+    Silent -->|no| Whisper["Transcribe locally with Whisper"]
+    Whisper --> Overlay["Show transcript"]
+    Overlay --> Paste["Insert into Edit / RichEdit controls"]
+    Overlay --> Copy["Copy for all other apps"]
+    Whisper --> SDK
 ```
 
-The script restores and builds both the WPF host and SDK console sample. A successful build does not replace the runtime and per-application checks listed in [Issue #7](https://github.com/Maguro-JP/VoiceFlow/issues/7).
+If the Whisper model is not installed, VoiceFlow uses Windows Speech Recognition instead.
 
-## Development baseline
+## Usage
 
-- Host: .NET 8 WPF / C#
-- SDK: .NET 8
-- Local IPC: Windows named pipes
-- Windows host target: Windows 10/11 x64; the current bundled Whisper CPU runtime has stricter prerequisites (Windows 11 / Windows Server 2022 or later, supported x64 CPU instruction sets, and VC++ 2022 runtime).
-- No telemetry by default.
+1. Open "設定" and download the Whisper small model (about 488 MB). This is needed only once.
+2. Put the cursor in the target text field and press `Ctrl+Shift+Space`.
+3. Speak, then press the shortcut again or select "停止して確定". "キャンセル" also works while transcribing.
+4. Select "入力欄に挿入" if it is offered, or "コピー" and paste the text yourself.
+
+## Requirements
+
+- Windows 11 or Windows Server 2022 or later for Whisper, with the VC++ 2022 runtime. On x64, the CPU must support AVX2. Windows 10 is limited to Windows Speech Recognition.
+- .NET 10 SDK to build. `VoiceFlow.SDK` itself targets .NET 8, so existing apps can reference it.
+
+## Current status
+
+| Area | Status |
+|---|---|
+| Build of all projects | Verified (cross-compiled on Linux) |
+| Sessions, cancellation, SDK communication, download resume | Covered by automated tests |
+| Whisper transcription of Japanese | Verified on Linux with synthesized speech |
+| Windows app: microphone, tray, shortcut, overlay, insertion | Not verified on Windows yet |
+| Direct insertion into browsers, Electron and other custom controls | Not implemented; use copy |
+
+Remaining Windows checks are tracked in [Issue #7](https://github.com/Maguro-JP/VoiceFlow/issues/7).
+
+## Development
+
+```powershell
+dotnet build VoiceFlow.sln
+dotnet test tests/VoiceFlow.Core.Tests
+dotnet run --project src/VoiceFlow   # Windows only
+```
+
+`scripts/verify-windows.ps1` runs the build and tests in one step on Windows. Building and testing also work on Linux with the Microsoft .NET SDK; the Ubuntu package lacks the WPF build files.
+
+| Environment variable | Purpose | Required |
+|---|---|---|
+| `VOICEFLOW_ENGINE` | Force `whisper` or `windows` | No |
+| `VOICEFLOW_WHISPER_MODEL_PATH` | Use another GGML model file | No; needed for real-speech tests |
+| `VOICEFLOW_TEST_WAV` | 16 kHz mono 16-bit WAV with a 44-byte header | Only for real-speech tests |
+| `VOICEFLOW_TEST_EXPECTED` | Text that must appear in its transcript | Only for real-speech tests |
+
+Real-speech tests are skipped unless all three of their variables are set.
 
 See the [Product & Technical Design](docs/PRODUCT_SPEC.md) before changing architecture or implementation scope.

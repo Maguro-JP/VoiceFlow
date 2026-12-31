@@ -63,7 +63,7 @@ The normative product and technical decisions are maintained in [PRODUCT_SPEC.md
 
 Current local engines:
 - **System.Speech:** depends on installed Windows speech recognition resources for the requested language.
-- **Whisper.net / whisper.cpp CPU:** captures 16 kHz mono audio into a temporary local WAV and runs inference after stop. It is stop-to-transcribe, not true live streaming. The small model is installed only through an explicit download operation and SHA-256 is checked before installation.
+- **Whisper.net / whisper.cpp CPU:** captures 16 kHz mono audio in memory and runs inference after stop. It is stop-to-transcribe, not true live streaming. The small model is installed only through an explicit download operation and SHA-256 is checked before installation.
 
 Engine selection must be observable and fail with actionable diagnostics. Do not silently switch to a cloud engine. The bundled Whisper runtime has stricter OS/CPU/VC++ prerequisites than the WPF host; detect them rather than assuming every Windows host can load it.
 

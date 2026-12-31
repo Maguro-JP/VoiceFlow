@@ -18,17 +18,17 @@ Never promote a status without corresponding evidence.
 
 | Area | Code status | Verification |
 |---|---|---|
-| WPF host scaffold | Implemented | Build/runtime unverified |
-| Versioned named-pipe protocol and .NET SDK | Implemented | Build/integration unverified |
-| Runnable .NET SDK console sample | Implemented | Build/runtime unverified |
-| Initial Settings window and explicit model download UI | Implemented | Build/runtime unverified |
+| WPF host scaffold | Implemented | Build-verified; runtime unverified |
+| Versioned named-pipe protocol and .NET SDK | Implemented | Test-verified on Linux; Windows integration unverified |
+| Runnable .NET SDK console sample | Implemented | Build-verified; runtime unverified |
+| Initial Settings window and explicit model download UI | Implemented | Build-verified; runtime unverified |
 | System.Speech adapter | Implemented | Runtime depends on installed language resources; unverified |
-| Whisper CPU adapter | Implemented; stop-to-transcribe | Runtime/model/accuracy unverified |
-| Explicit resumable model downloader + SHA-256 | Implemented | Network interruption/resume test unverified |
+| Whisper CPU adapter | Implemented; stop-to-transcribe | Test-verified on Linux with synthesized Japanese speech; Windows runtime and real-voice accuracy unverified |
+| Explicit resumable model downloader + SHA-256 | Implemented | Resume test-verified with a simulated server; real interruption unverified |
 | Tray and Ctrl+Shift+Space hotkey | Implemented | Windows lifecycle/hotkey conflict unverified |
-| Recording overlay | Implemented in code | Build/runtime/UX verification unverified |
-| UIA target capture/revalidation | Initial implementation in code | Build/runtime and app compatibility unverified |
-| Native Edit/RichEdit paste adapter | Implemented in code | Build/runtime/clipboard-race verification unverified |
+| Recording overlay | Implemented in code | Runtime/UX verification unverified |
+| UIA target capture/revalidation | Initial implementation in code | Runtime and app compatibility unverified |
+| Native Edit/RichEdit paste adapter | Implemented in code | Runtime/clipboard-race verification unverified |
 | Generalized insertion for browser/Electron/custom controls | Not implemented | — |
 | Settings UI | Not implemented | — |
 | Push/event IPC streaming | Not implemented | — |
@@ -37,7 +37,7 @@ Never promote a status without corresponding evidence.
 | Per-app native context menus | Not implemented | — |
 | Android / iOS clients | Not implemented | — |
 
-The current development environment has no .NET SDK, so a successful build has not been established.
+The solution builds with the .NET 10 SDK. The build was cross-compiled on Linux, so nothing in the WPF host is runtime-verified yet.
 
 ## Delivery phases
 

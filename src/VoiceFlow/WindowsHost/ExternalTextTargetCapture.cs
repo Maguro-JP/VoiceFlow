@@ -43,7 +43,6 @@ public sealed record TargetCaptureResult(
 public static class ExternalTextTargetCapture
 {
     private const uint GaRoot = 2;
-    private const int StateSystemReadonly = 0x40;
     private const int MaxAncestorDepth = 8;
 
     public static TargetCaptureResult CaptureFocusedTarget()
@@ -60,9 +59,6 @@ public static class ExternalTextTargetCapture
             var supportsText = element.TryGetCurrentPattern(TextPattern.Pattern, out _);
 
             if (supportsValue && valueObject is ValuePattern valuePattern && valuePattern.Current.IsReadOnly)
-                return new(TargetCaptureStatus.ReadOnlyField, null, "読み取り専用の入力欄は対象外です。");
-
-            if (IsLegacyReadOnly(element))
                 return new(TargetCaptureStatus.ReadOnlyField, null, "読み取り専用の入力欄は対象外です。");
 
             var runtimeId = element.GetRuntimeId();
@@ -156,10 +152,9 @@ public static class ExternalTextTargetCapture
                 return false;
             }
 
-            if (IsLegacyReadOnly(focused)
-                || (focused.TryGetCurrentPattern(ValuePattern.Pattern, out var valueObject)
-                    && valueObject is ValuePattern valuePattern
-                    && valuePattern.Current.IsReadOnly))
+            if (focused.TryGetCurrentPattern(ValuePattern.Pattern, out var valueObject)
+                && valueObject is ValuePattern valuePattern
+                && valuePattern.Current.IsReadOnly)
             {
                 reason = "入力欄が読み取り専用に変わりました。";
                 return false;
@@ -252,11 +247,6 @@ public static class ExternalTextTargetCapture
         return (TargetCaptureStatus.NotEditableTextControl, null, "フォーカス先から対応するテキスト入力欄を特定できません。");
     }
 
-    private static bool IsLegacyReadOnly(AutomationElement element) =>
-        element.TryGetCurrentPattern(LegacyIAccessiblePattern.Pattern, out var legacyObject)
-        && legacyObject is LegacyIAccessiblePattern legacy
-        && (legacy.Current.State & StateSystemReadonly) != 0;
-
     private static bool IsSupportedNativeEditClass(string className) =>
         className.Equals("Edit", StringComparison.OrdinalIgnoreCase)
         || className.Equals("RichEdit20W", StringComparison.OrdinalIgnoreCase)
@@ -285,7 +275,7 @@ public static class ExternalTextTargetCapture
     [DllImport("user32.dll", EntryPoint = "GetWindowLongW", SetLastError = true)]
     private static extern int GetWindowLong(IntPtr hwnd, int index);
 
-    [DllImport("user32.dll", SetLastError = true)]
+    [DllImport("user32.dll")]
     private static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
 
     [DllImport("user32.dll", SetLastError = true)]

@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Platform-neutral recognition core. Keep Windows-only APIs in src/VoiceFlow so this stays testable on any OS. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>VoiceFlow</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Whisper.net" Version="1.9.6" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\VoiceFlow.SDK\VoiceFlow.SDK.csproj" />
+  </ItemGroup>
+</Project>

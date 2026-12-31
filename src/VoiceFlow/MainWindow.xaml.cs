@@ -13,6 +13,7 @@ public partial class MainWindow : Window
     private string _targetCaptureMessage = "入力先を特定できません。";
     private string _transcript = "";
     private bool _toggleInProgress;
+    private bool _isStopping;
 
     public MainWindow() => InitializeComponent();
 
@@ -106,6 +107,7 @@ public partial class MainWindow : Window
             return;
 
         var session = _session;
+        _isStopping = true;
         StatusText.Text = "認識結果を確定しています…";
         MicButton.IsEnabled = false;
         _overlay?.SetProcessing(_transcript);
@@ -133,9 +135,11 @@ public partial class MainWindow : Window
             StatusText.Text = canPaste
                 ? "認識が完了しました。入力先へ挿入するかコピーできます。"
                 : "認識が完了しました。コピーして利用してください。";
-            MicButton.Content = "🎙";
-            MicHint.Text = "クリックして話す";
             _overlay?.SetCompleted(_transcript, canPaste, completionMessage);
+        }
+        catch (OperationCanceledException)
+        {
+            ShowCancelled();
         }
         catch (Exception ex)
         {
@@ -149,8 +153,21 @@ public partial class MainWindow : Window
             session.PartialResult -= Session_PartialResult;
             session.FinalResult -= Session_FinalResult;
             _session = null;
+            _isStopping = false;
             MicButton.IsEnabled = true;
+            MicButton.Content = "🎙";
+            MicHint.Text = "クリックして話す";
         }
+    }
+
+    private void ShowCancelled()
+    {
+        _transcript = "";
+        _targetSnapshot = null;
+        TranscriptText.Text = "音声入力をキャンセルしました。";
+        InsertButton.IsEnabled = false;
+        StatusText.Text = "音声入力をキャンセルしました";
+        HideRecordingOverlay();
     }
 
     private async Task CancelRecognitionAsync()
@@ -161,6 +178,14 @@ public partial class MainWindow : Window
 
         var session = _session;
         StatusText.Text = "音声入力をキャンセルしています…";
+        if (_isStopping)
+        {
+            // StopRecognitionAsync observes the abort and restores the UI.
+            try { await service.CancelAsync(session.SessionId, CancellationToken.None); }
+            catch (KeyNotFoundException) { /* Transcription finished first; its result is shown. */ }
+            return;
+        }
+
         MicButton.IsEnabled = false;
         _overlay?.SetProcessing(_transcript);
         try
@@ -169,10 +194,7 @@ public partial class MainWindow : Window
             session.PartialResult -= Session_PartialResult;
             session.FinalResult -= Session_FinalResult;
             _session = null;
-            _transcript = "";
-            TranscriptText.Text = "音声入力をキャンセルしました。";
-            InsertButton.IsEnabled = false;
-            StatusText.Text = "音声入力をキャンセルしました";
+            ShowCancelled();
         }
         catch (Exception ex)
         {
@@ -261,24 +283,20 @@ public partial class MainWindow : Window
         HideRecordingOverlay();
     }
 
-    private void Session_PartialResult(object? sender, RecognitionTextEventArgs e)
+    private void Session_PartialResult(object? sender, RecognitionTextEventArgs e) => ShowLiveTranscript();
+    private void Session_FinalResult(object? sender, RecognitionTextEventArgs e) => ShowLiveTranscript();
+
+    private void ShowLiveTranscript()
     {
-        Dispatcher.Invoke(() =>
+        // Engine events arrive on worker threads. Never block them on the UI thread, which may be exiting.
+        Dispatcher.BeginInvoke(() =>
         {
-            var text = e.Text;
+            if (_session is null)
+                return;
+
+            var text = _session.GetCurrentText();
             TranscriptText.Text = text;
             _overlay?.UpdateTranscript(text);
-        });
-    }
-
-    private void Session_FinalResult(object? sender, RecognitionTextEventArgs e)
-    {
-        Dispatcher.Invoke(() =>
-        {
-            _transcript = e.Text;
-            TranscriptText.Text = _transcript;
-            _overlay?.UpdateTranscript(_transcript);
-            InsertButton.IsEnabled = true;
         });
     }
 

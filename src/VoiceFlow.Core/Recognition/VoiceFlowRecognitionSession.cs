@@ -5,10 +5,13 @@ public sealed class VoiceFlowRecognitionSession : IAsyncDisposable
     private readonly IVoiceRecognitionEngine _engine;
     private readonly object _sync = new();
     private readonly List<string> _finalSegments = [];
+    private readonly CancellationTokenSource _cancellation = new();
+    private readonly string _language;
     private string _partialText = "";
 
-    public VoiceFlowRecognitionSession(IVoiceRecognitionEngine engine, string sessionId)
+    public VoiceFlowRecognitionSession(IVoiceRecognitionEngine engine, string sessionId, string language)
     {
+        _language = language;
         _engine = engine;
         SessionId = sessionId;
         _engine.PartialResult += OnPartialResult;
@@ -22,10 +25,7 @@ public sealed class VoiceFlowRecognitionSession : IAsyncDisposable
     {
         lock (_sync)
         {
-            var finalText = string.Join(" ", _finalSegments);
-            return string.IsNullOrWhiteSpace(_partialText)
-                ? finalText
-                : string.Join(" ", new[] { finalText, _partialText }.Where(s => !string.IsNullOrWhiteSpace(s)));
+            return TranscriptText.Join(_language, _finalSegments.Append(_partialText));
         }
     }
 
@@ -42,6 +42,7 @@ public sealed class VoiceFlowRecognitionSession : IAsyncDisposable
             _partialText = "";
         }
     }
+
     public event EventHandler<RecognitionTextEventArgs>? PartialResult
     {
         add => _engine.PartialResult += value;
@@ -53,11 +54,17 @@ public sealed class VoiceFlowRecognitionSession : IAsyncDisposable
         remove => _engine.FinalResult -= value;
     }
 
-    public Task StartAsync(string language, IReadOnlyList<string>? vocabulary, CancellationToken cancellationToken) =>
-        _engine.StartAsync(language, vocabulary, cancellationToken);
+    public Task StartAsync(IReadOnlyList<string>? vocabulary, CancellationToken cancellationToken) =>
+        _engine.StartAsync(_language, vocabulary, cancellationToken);
 
-    public Task<string> StopAsync(CancellationToken cancellationToken) =>
-        _engine.StopAsync(cancellationToken);
+    /// <summary>Aborts transcription that is in progress or about to begin.</summary>
+    public void RequestCancellation() => _cancellation.Cancel();
+
+    public async Task<string> StopAsync(CancellationToken cancellationToken)
+    {
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _cancellation.Token);
+        return await _engine.StopAsync(linked.Token);
+    }
 
     public ValueTask DisposeAsync()
     {

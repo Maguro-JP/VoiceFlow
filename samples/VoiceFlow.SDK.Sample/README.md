@@ -25,4 +25,4 @@ Applications should:
 
 Do not use global keyboard injection in embedded mode. The application owns focus, caret, selection, preview, undo, and insertion semantics.
 
-This sample is source-level guidance. Build and runtime verification are pending on Windows with the .NET 8 SDK and a configured recognition engine.
+This sample is source-level guidance. It builds with the .NET 10 SDK. Runtime verification is pending on Windows with a configured recognition engine.

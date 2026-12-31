@@ -15,7 +15,7 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
-        RecognitionService = new VoiceFlowRecognitionService();
+        RecognitionService = new VoiceFlowRecognitionService(VoiceFlowEngineFactory.CreateDefault);
         _pipeServer = new VoiceFlowPipeServer(RecognitionService);
         _pipeServer.Start();
 
@@ -39,10 +39,14 @@ public partial class App : Application
         _trayService = null;
         _hotKeyService?.Dispose();
         _hotKeyService = null;
-        _pipeServer?.StopAsync().GetAwaiter().GetResult();
-        _pipeServer = null;
-        RecognitionService?.DisposeAsync().AsTask().GetAwaiter().GetResult();
-        RecognitionService = null;
+        // Run off the UI thread: it is blocked here, so nothing awaited may need to return to it.
+        Task.Run(async () =>
+        {
+            if (RecognitionService is not null)
+                await RecognitionService.DisposeAsync();
+            if (_pipeServer is not null)
+                await _pipeServer.StopAsync();
+        }).GetAwaiter().GetResult();
         base.OnExit(e);
     }
 }

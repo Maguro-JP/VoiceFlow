@@ -89,7 +89,7 @@ public sealed class SystemSpeechRecognitionEngine : IVoiceRecognitionEngine
                 {
                     string text;
                     lock (_sync)
-                        text = string.Join(" ", _recognized);
+                        text = TranscriptText.Join(language, _recognized);
                     completion.TrySetResult(text);
                 }
             };
