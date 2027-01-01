@@ -1,0 +1,127 @@
+name: Windows
+
+# Builds, tests, and starts the app on Windows, which other operating systems cannot cover.
+# Microphone input, recognition accuracy, and insertion into other apps need a real PC.
+# Drafts are included on purpose: leaving Draft depends on this result.
+on:
+  pull_request:
+    # GitHub compares the whole pull request, so a documentation-only push to a pull request
+    # that also changes code still runs. Put [skip ci] in the commit message to avoid that.
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.head_ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Build, test, start and exit
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/cache@v6
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj') }}
+
+      # The runner also has newer SDKs. Build with the version this project targets.
+      - name: Select the .NET 10 SDK
+        run: |
+          '{ "sdk": { "version": "10.0.100", "rollForward": "latestFeature" } }' | Set-Content global.json
+          dotnet --version
+
+      - name: Build and test
+        run: ./scripts/verify-windows.ps1
+
+      - name: Start the app and exit
+        timeout-minutes: 4
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Add-Type -TypeDefinition @'
+          using System;
+          using System.Runtime.InteropServices;
+          public static class SessionEnd
+          {
+              private delegate bool EnumProc(IntPtr window, IntPtr parameter);
+              [DllImport("user32.dll")] private static extern bool EnumWindows(EnumProc callback, IntPtr parameter);
+              [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
+              [DllImport("user32.dll")] private static extern IntPtr SendMessageTimeout(
+                  IntPtr window, uint message, IntPtr wParam, IntPtr lParam, uint flags, uint timeout, out IntPtr result);
+
+              // Asks every top-level window of the process to end, as Windows does at sign-out.
+              public static int Request(int processId)
+              {
+                  const uint WM_QUERYENDSESSION = 0x0011, SMTO_ABORTIFHUNG = 0x0002;
+                  int asked = 0;
+                  EnumWindows((window, _) =>
+                  {
+                      GetWindowThreadProcessId(window, out uint owner);
+                      if (owner == processId)
+                      {
+                          asked++;
+                          SendMessageTimeout(window, WM_QUERYENDSESSION, IntPtr.Zero, IntPtr.Zero, SMTO_ABORTIFHUNG, 5000, out IntPtr result);
+                      }
+                      return true;
+                  }, IntPtr.Zero);
+                  return asked;
+              }
+          }
+          '@
+
+          $startedAt = Get-Date
+          $app = Start-Process src/VoiceFlow/bin/Release/net10.0-windows/VoiceFlow.exe -PassThru
+          $null = $app.Handle # Keeps the exit code readable after the process ends.
+          try {
+              $deadline = $startedAt.AddSeconds(60)
+              do {
+                  Start-Sleep -Milliseconds 500
+                  $app.Refresh()
+                  if ($app.HasExited) { throw "The app exited during startup with code $($app.ExitCode)." }
+                  if ((Get-Date) -gt $deadline) { throw 'The main window did not appear within 60 seconds.' }
+              } until ($app.MainWindowTitle -eq 'VoiceFlow')
+              Write-Host "Main window appeared after $([int]((Get-Date) - $startedAt).TotalSeconds) s."
+
+              # The SDK talks to the app through this pipe. Ping does not start recording.
+              $pipe = [System.IO.Pipes.NamedPipeClientStream]::new('.', 'MaguroJP.VoiceFlow', 'InOut')
+              try {
+                  $pipe.Connect(20000)
+                  $request = [System.Text.Encoding]::UTF8.GetBytes('{"version":1,"requestId":"ci","command":"ping"}' + "`n")
+                  $pipe.Write($request, 0, $request.Length)
+                  $read = [System.IO.StreamReader]::new($pipe).ReadLineAsync()
+                  if (-not $read.Wait(20000)) { throw 'The app did not answer the ping within 20 seconds.' }
+                  Write-Host "Ping response: $($read.Result)"
+                  if (-not ($read.Result | ConvertFrom-Json).success) { throw 'The app rejected the ping.' }
+              }
+              finally { $pipe.Dispose() }
+
+              Start-Sleep -Seconds 5
+              $app.Refresh()
+              if ($app.HasExited) { throw "The app exited on its own with code $($app.ExitCode)." }
+
+              # Closing the window only hides it in the tray, so use the sign-out path, which runs the normal shutdown.
+              Write-Host "Asked $([SessionEnd]::Request($app.Id)) windows to end."
+              if (-not $app.WaitForExit(30000)) { throw 'The app did not exit within 30 seconds.' }
+              if ($app.ExitCode -ne 0) { throw "The app exited with code $($app.ExitCode)." }
+              Write-Host 'The app exited with code 0.'
+          }
+          catch {
+              Get-WinEvent -ErrorAction SilentlyContinue -FilterHashtable @{
+                  LogName = 'Application'; ProviderName = '.NET Runtime', 'Application Error'; StartTime = $startedAt
+              } | Format-List TimeCreated, ProviderName, Message | Out-String -Width 300 | Write-Host
+              throw
+          }
+          finally {
+              if (-not $app.HasExited) { $app.Kill() }
+          }
