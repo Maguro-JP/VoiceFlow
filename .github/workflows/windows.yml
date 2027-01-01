@@ -1,0 +1,39 @@
+name: Windows
+
+# Verifies what cannot be checked on other systems: the real app starting, showing its UI and exiting.
+on:
+  pull_request:
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Build
+        run: dotnet build VoiceFlow.sln -c Release
+      - name: Test
+        run: dotnet test tests/VoiceFlow.Core.Tests -c Release --no-build
+      - name: Publish
+        run: dotnet publish src/VoiceFlow/VoiceFlow.csproj -c Release -r win-x64 --self-contained -o artifacts/VoiceFlow
+      - name: Start and inspect the app
+        run: ./scripts/smoke-test.ps1 -App artifacts/VoiceFlow/VoiceFlow.exe -Output artifacts/smoke
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke
+          path: artifacts/smoke
+          retention-days: 3
