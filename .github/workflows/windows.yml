@@ -1,7 +1,15 @@
 name: Windows
 
-# Builds, tests, and starts the app on Windows, which other operating systems cannot cover.
-# Microphone input, recognition accuracy, and insertion into other apps need a real PC.
+# Checks on Windows what other operating systems cannot cover:
+#   - the build and the automated tests;
+#   - that the app starts, answers on its pipe and exits cleanly;
+#   - that the downloadable package can be built;
+#   - that the packaged app works from end to end. The check presses the app's global shortcut and dictates
+#     into real Win32, Windows Forms and WPF input controls. It makes sure that the text arrives at the
+#     caret, that password and read-only fields stay untouched and that the clipboard content survives.
+#     Notepad and a page in Edge are tried as well; their outcome is shown in the job summary and does
+#     not fail the job. Speech comes from a WAV file of synthetic speech, because the runner has no microphone.
+# A real microphone, recognition of real voices and other applications still need a real PC.
 # Drafts are included on purpose: leaving Draft depends on this result.
 on:
   pull_request:
@@ -125,3 +133,65 @@ jobs:
           finally {
               if (-not $app.HasExited) { $app.Kill() }
           }
+
+      # Only the end-to-end check needs the model. The key names the file's SHA-256, so the cache cannot
+      # hand out a different model than the one scripts/get-whisper-model.ps1 verifies.
+      - name: Restore the test model from the cache
+        id: model-cache
+        uses: actions/cache/restore@v6
+        timeout-minutes: 3
+        with:
+          path: artifacts/model
+          key: whisper-small-1be3a9b2
+
+      - name: Get the test model
+        timeout-minutes: 5
+        run: ./scripts/get-whisper-model.ps1 -Destination artifacts/model/ggml-small.bin
+
+      # Saved here and not at the end of the job, so that a failing check further down
+      # does not cause the 488 MB download again on the next run.
+      - name: Save the test model to the cache
+        if: steps.model-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        timeout-minutes: 3
+        with:
+          path: artifacts/model
+          key: ${{ steps.model-cache.outputs.cache-primary-key }}
+
+      - name: Package
+        timeout-minutes: 6
+        run: ./scripts/package-windows.ps1 -Output artifacts
+
+      # Runs against the package that was just built, exactly as a user would receive it.
+      # The result table is added to the job summary, also when the check fails.
+      - name: End-to-end check on Windows
+        timeout-minutes: 10
+        run: >-
+          ./scripts/run-e2e.ps1
+          -App artifacts/VoiceFlow/VoiceFlow.exe
+          -Model artifacts/model/ggml-small.bin
+          -Wav tests/assets/ja-sample-16k.wav
+          -Expect '公園を散歩'
+          -Output artifacts/e2e
+
+      - name: Upload the end-to-end results
+        if: always()
+        uses: actions/upload-artifact@v7
+        timeout-minutes: 3
+        with:
+          name: e2e-results
+          path: artifacts/e2e
+          retention-days: 7
+
+      - name: Upload the package
+        if: always()
+        uses: actions/upload-artifact@v7
+        timeout-minutes: 3
+        with:
+          name: VoiceFlow-win-x64
+          path: |
+            artifacts/VoiceFlow-win-x64.zip
+            artifacts/VoiceFlow-win-x64.zip.sha256
+          retention-days: 7
+          # The archive is compressed already.
+          compression-level: 0
