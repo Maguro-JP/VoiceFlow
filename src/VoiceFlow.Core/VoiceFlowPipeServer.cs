@@ -1,5 +1,7 @@
 using System.IO.Pipes;
 using System.Collections.Concurrent;
+using System.ComponentModel;
+using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using VoiceFlow.SDK.Protocol;
@@ -202,6 +204,8 @@ public sealed class VoiceFlowPipeServer
                 request.Language ?? "ja-JP",
                 request.Vocabulary,
                 cancellationToken);
+            if (request.ClientProcessId is { } processId)
+                _ = CancelWhenClientExitsAsync(processId, session, service);
             return new VoiceFlowResponse(
                 VoiceFlowProtocol.CurrentVersion,
                 request.RequestId,
@@ -217,6 +221,34 @@ public sealed class VoiceFlowPipeServer
                 false,
                 ErrorCode: "recognition_start_failed",
                 ErrorMessage: ex.Message);
+        }
+    }
+
+    /// <summary>Releases the microphone if the application that started recording crashes or closes.</summary>
+    private static async Task CancelWhenClientExitsAsync(
+        int processId, VoiceFlowRecognitionSession session, VoiceFlowRecognitionService service)
+    {
+        try
+        {
+            using var process = Process.GetProcessById(processId);
+            await process.WaitForExitAsync(session.Ended);
+        }
+        catch (ArgumentException)
+        {
+            // The client has already exited.
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or Win32Exception or InvalidOperationException)
+        {
+            return; // The session ended normally, or the client may not be observed (for example, it is elevated).
+        }
+
+        try
+        {
+            await service.CancelAsync(session.SessionId, CancellationToken.None);
+        }
+        catch (KeyNotFoundException)
+        {
+            // The session ended at the same moment.
         }
     }
 

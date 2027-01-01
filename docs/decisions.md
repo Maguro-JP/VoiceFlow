@@ -11,3 +11,4 @@
 | 2027-01-01 | 文字起こしの待ち時間は SDK 側で既定10分とし、通常の要求（20秒）と分ける | 長い録音の確定は数分かかることがある | VoiceFlowClient.cs の transcriptionTimeout |
 | 2027-01-01 | LegacyIAccessible による読み取り専用判定を外す | .NET の UI Automation に存在せずビルドできない。直接挿入する Edit / RichEdit は、ウィンドウスタイルの判定で引き続き保護される | ExternalTextTargetCapture.cs |
 | 2027-01-01 | 通信の待ち受けは、処理を始める前に次の1本を用意する | 待ち受けが途切れる一瞬に、接続待ちの相手が切断されていた | VoiceFlowPipeServer.cs の RunAsync |
+| 2027-01-01 | SDK で録音を始めたアプリが終了したら、録音を破棄してマイクを放す | アプリが落ちても録音が続いていた。見送った案: 一定時間問い合わせが無ければ止める（問い合わせをしない正常なアプリまで止まる） | VoiceFlowPipeServer.cs の CancelWhenClientExitsAsync |

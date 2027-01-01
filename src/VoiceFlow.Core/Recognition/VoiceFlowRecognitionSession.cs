@@ -6,6 +6,7 @@ public sealed class VoiceFlowRecognitionSession : IAsyncDisposable
     private readonly object _sync = new();
     private readonly List<string> _finalSegments = [];
     private readonly CancellationTokenSource _cancellation = new();
+    private readonly CancellationTokenSource _ended = new();
     private readonly string _language;
     private string _partialText = "";
 
@@ -19,6 +20,10 @@ public sealed class VoiceFlowRecognitionSession : IAsyncDisposable
     }
 
     public string SessionId { get; }
+
+    /// <summary>Cancelled when the session is over, whatever the outcome.</summary>
+    public CancellationToken Ended => _ended.Token;
+
     public string EngineId => _engine.EngineId;
 
     public string GetCurrentText()
@@ -68,6 +73,7 @@ public sealed class VoiceFlowRecognitionSession : IAsyncDisposable
 
     public ValueTask DisposeAsync()
     {
+        _ended.Cancel();
         _engine.PartialResult -= OnPartialResult;
         _engine.FinalResult -= OnFinalResult;
         return _engine.DisposeAsync();

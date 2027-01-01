@@ -45,7 +45,8 @@ public sealed class VoiceFlowClient
             Guid.NewGuid().ToString("N"),
             VoiceFlowCommands.StartTranscription,
             Language: language,
-            Vocabulary: vocabulary), cancellationToken);
+            Vocabulary: vocabulary,
+            ClientProcessId: Environment.ProcessId), cancellationToken);
     }
 
     public Task<VoiceFlowResponse> GetTranscriptionResultAsync(

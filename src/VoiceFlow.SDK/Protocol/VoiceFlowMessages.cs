@@ -14,7 +14,8 @@ public sealed record VoiceFlowRequest(
     string? SessionId = null,
     string? Language = null,
     string? Text = null,
-    IReadOnlyList<string>? Vocabulary = null);
+    IReadOnlyList<string>? Vocabulary = null,
+    int? ClientProcessId = null);
 
 public sealed record VoiceFlowResponse(
     int Version,

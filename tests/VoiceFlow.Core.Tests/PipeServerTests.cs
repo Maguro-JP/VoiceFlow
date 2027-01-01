@@ -1,6 +1,10 @@
+using System.Diagnostics;
 using System.IO.Pipes;
+using System.Text;
+using System.Text.Json;
 using VoiceFlow.Recognition;
 using VoiceFlow.SDK;
+using VoiceFlow.SDK.Protocol;
 
 namespace VoiceFlow.Core.Tests;
 
@@ -74,6 +78,44 @@ public class PipeServerTests
         var client = new VoiceFlowClient(_pipeName);
         for (var i = 0; i < 200; i++)
             Assert.True((await client.PingAsync()).Success);
+        await server.StopAsync().WaitAsync(Limit);
+    }
+
+    [Fact]
+    public async Task Recording_ends_when_the_client_process_exits()
+    {
+        var engine = new FakeEngine();
+        await using var service = new VoiceFlowRecognitionService(() => engine);
+        var server = new VoiceFlowPipeServer(service, _pipeName);
+        server.Start();
+        using var app = Process.Start(OperatingSystem.IsWindows()
+            ? new ProcessStartInfo("ping", "-n 60 127.0.0.1") { RedirectStandardOutput = true }
+            : new ProcessStartInfo("sleep", "60"))!;
+        try
+        {
+            await using var pipe = new NamedPipeClientStream(".", _pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
+            await pipe.ConnectAsync(5000);
+            var request = JsonSerializer.Serialize(
+                new VoiceFlowRequest(VoiceFlowProtocol.CurrentVersion, "r", VoiceFlowCommands.StartTranscription,
+                    Language: "ja-JP", ClientProcessId: app.Id),
+                new JsonSerializerOptions(JsonSerializerDefaults.Web));
+            await pipe.WriteAsync(Encoding.UTF8.GetBytes(request + "\n"));
+            using var reader = new StreamReader(pipe);
+            Assert.Contains("listening", await reader.ReadLineAsync().WaitAsync(Limit));
+
+            await Task.Delay(300);
+            Assert.False(engine.Disposed);
+            app.Kill();
+            for (var i = 0; i < 100 && !engine.Disposed; i++)
+                await Task.Delay(50);
+            Assert.True(engine.Disposed);
+        }
+        finally
+        {
+            if (!app.HasExited)
+                app.Kill();
+        }
+
         await server.StopAsync().WaitAsync(Limit);
     }
 

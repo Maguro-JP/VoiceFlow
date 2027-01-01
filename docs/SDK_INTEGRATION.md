@@ -85,6 +85,7 @@ The sample is illustrative: production apps must handle cancellation, host disco
 - Handle host shutdown/restart and pipe disconnection without losing application state.
 - Do not assume that a session is recording merely because the start request was sent; confirm the returned state.
 - Do not assume partial text is final or immutable.
+- The client sends its process ID when starting. If that process exits, the host discards the session and releases the microphone. This cannot be detected when the host may not observe the process, for example when the app runs elevated.
 - Do not keep microphone capture alive after the user leaves/cancels the relevant UI unless the user explicitly expects it.
 
 ## First-party rollout
