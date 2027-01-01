@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using System.Windows;
 using VoiceFlow.Recognition;
 using VoiceFlow.WindowsHost;
@@ -51,8 +50,10 @@ public partial class MainWindow : Window
             // so that path deliberately stays in transcript/copy mode.
             if (captureExternalTarget)
             {
-                var targetCapture = ExternalTextTargetCapture.CaptureFocusedTarget();
-                _targetSnapshot = targetCapture.Target;
+                var targetCapture = await ExternalTextTargetCapture.CaptureFocusedTargetAsync();
+                // Only a target that can be inserted into is kept. Anything else stays in copy mode,
+                // and the capture message says why.
+                _targetSnapshot = targetCapture.Target is { CanSafelyInsert: true } target ? target : null;
                 _targetCaptureMessage = targetCapture.Message;
             }
             else
@@ -117,7 +118,11 @@ public partial class MainWindow : Window
             var targetStillFocused = false;
             var targetReason = "入力先を特定できていないため、コピーで利用してください。";
             if (_targetSnapshot is not null)
-                targetStillFocused = ExternalTextTargetCapture.TryRevalidateFocusedTarget(_targetSnapshot, out targetReason);
+            {
+                var revalidation = await ExternalTextTargetCapture.RevalidateAsync(_targetSnapshot);
+                targetStillFocused = revalidation.StillFocused;
+                targetReason = revalidation.Reason;
+            }
 
             TranscriptText.Text = string.IsNullOrWhiteSpace(_transcript) ? "音声を認識できませんでした。" : _transcript;
             InsertButton.IsEnabled = !string.IsNullOrWhiteSpace(_transcript);
@@ -254,17 +259,20 @@ public partial class MainWindow : Window
     private async void Overlay_StopRequested(object? sender, EventArgs e) => await ToggleRecognitionAsync();
     private async void Overlay_CancelRequested(object? sender, EventArgs e) => await CancelRecognitionAsync();
 
-    private void Overlay_PasteRequested(object? sender, EventArgs e)
+    private async void Overlay_PasteRequested(object? sender, EventArgs e)
     {
-        if (_targetSnapshot is null || string.IsNullOrWhiteSpace(_transcript))
+        var target = _targetSnapshot;
+        if (target is null || string.IsNullOrWhiteSpace(_transcript))
             return;
 
-        var result = TextInsertionService.PasteIntoCapturedTarget(_targetSnapshot, _transcript);
+        // InsertAsync never throws, and it refuses a second call while the first is still running.
+        var result = await TextInsertionService.InsertAsync(target, _transcript);
         StatusText.Text = result.Message;
         _overlay?.SetNotice(result.Message, disablePaste: !result.Success);
         if (result.Success)
         {
-            _targetSnapshot = null;
+            if (ReferenceEquals(_targetSnapshot, target))
+                _targetSnapshot = null;
             HideRecordingOverlay();
         }
     }
@@ -326,19 +334,17 @@ public partial class MainWindow : Window
         if (string.IsNullOrWhiteSpace(_transcript))
             return;
 
-        try
+        if (ClipboardText.TrySetUserCopy(_transcript, out var error))
         {
-            Clipboard.SetText(_transcript, TextDataFormat.UnicodeText);
             StatusText.Text = "文章をクリップボードにコピーしました";
             _targetSnapshot = null;
             if (closeOverlay)
                 HideRecordingOverlay();
         }
-        catch (Exception ex) when (ex is ExternalException or InvalidOperationException)
+        else
         {
-            var message = $"クリップボードにコピーできませんでした: {ex.Message}";
-            StatusText.Text = message;
-            _overlay?.SetNotice(message);
+            StatusText.Text = error;
+            _overlay?.SetNotice(error);
         }
     }
 }

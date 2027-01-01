@@ -1,7 +1,6 @@
 using System.Diagnostics;
-using System.Runtime.InteropServices;
-using System.Text;
 using System.Windows.Automation;
+using VoiceFlow.Insertion;
 
 namespace VoiceFlow.WindowsHost;
 
@@ -15,272 +14,509 @@ public enum TargetCaptureStatus
     Unavailable
 }
 
+/// <summary>
+/// What VoiceFlow knows about the control that had the keyboard focus when a dictation started: who it
+/// belongs to, how to recognize it again, and whether and how text may be inserted into it. It never holds
+/// the content of the control.
+/// </summary>
+/// <param name="Facts">The observations the decision was made from; compared again before inserting.</param>
+/// <param name="ProcessName">Name of the process that owns the control, for display and diagnostics.</param>
+/// <param name="ControlTypeName">UI Automation name of the control type, for display and diagnostics.</param>
+/// <param name="Method">How text is inserted, or <see cref="InsertionMethod.None"/>.</param>
+/// <param name="BlockReason">Why the control is not inserted into when <paramref name="Method"/> is None.</param>
+/// <param name="CapturedAt">When the control was observed.</param>
 public sealed record ExternalTextTargetSnapshot(
-    int ProcessId,
+    TargetFacts Facts,
     string ProcessName,
-    IntPtr RootWindowHandle,
-    IntPtr ElementWindowHandle,
-    string WindowClassName,
-    int[] RuntimeId,
-    int ControlTypeId,
     string ControlTypeName,
-    bool IsPassword,
-    bool IsEnabled,
-    bool SupportsValuePattern,
-    bool SupportsTextPattern,
-    bool CanSafelyInsert,
-    DateTimeOffset CapturedAt);
+    InsertionMethod Method,
+    InsertionBlockReason BlockReason,
+    DateTimeOffset CapturedAt)
+{
+    public bool CanSafelyInsert => Method != InsertionMethod.None;
 
+    public int ProcessId => Facts.ElementProcessId ?? Facts.FocusWindowProcessId ?? 0;
+
+    /// <summary>The top-level window that was in the foreground.</summary>
+    public IntPtr RootWindowHandle => Facts.FocusRootWindow ?? IntPtr.Zero;
+
+    /// <summary>The window that had the keyboard focus, which is where keyboard input goes.</summary>
+    public IntPtr FocusWindowHandle => Facts.FocusWindow ?? IntPtr.Zero;
+
+    /// <summary>The control's own window, or zero for a control drawn inside another window.</summary>
+    public IntPtr ElementWindowHandle => Facts.ElementWindow ?? IntPtr.Zero;
+
+    /// <summary>Class name of the keyboard focus window.</summary>
+    public string WindowClassName => Facts.FocusWindowClass ?? string.Empty;
+
+    public IReadOnlyList<int> RuntimeId => Facts.RuntimeId ?? [];
+
+    public int ControlTypeId => Facts.ControlTypeId ?? 0;
+}
+
+/// <summary>Result of looking at the focused control.</summary>
+/// <param name="Status">Coarse outcome.</param>
+/// <param name="Target">
+/// The observed control, also when it cannot be inserted into (see <see cref="ExternalTextTargetSnapshot.CanSafelyInsert"/>).
+/// <see langword="null"/> only when nothing could be observed at all.
+/// </param>
+/// <param name="Message">User-facing explanation.</param>
 public sealed record TargetCaptureResult(
     TargetCaptureStatus Status,
     ExternalTextTargetSnapshot? Target,
-    string Message);
+    string Message)
+{
+    public InsertionMethod Method => Target?.Method ?? InsertionMethod.None;
+
+    public InsertionBlockReason BlockReason => Target?.BlockReason ?? InsertionBlockReason.IdentityUncertain;
+}
+
+/// <summary>Result of checking that the captured control is still the focused one.</summary>
+/// <param name="StillFocused">The same control has the focus and may still be inserted into.</param>
+/// <param name="Reason">User-facing explanation.</param>
+public sealed record TargetRevalidation(bool StillFocused, string Reason);
 
 /// <summary>
-/// Captures only the identity and capabilities of a focused UI Automation text control.
-/// It deliberately never reads the value/text of the user's input control.
+/// Observes the control that has the keyboard focus and decides, through <see cref="InsertionPolicy"/>,
+/// whether text may be inserted into it.
+/// <para>
+/// Only identity and state are read: process, windows, control type, and the password, enabled and read-only
+/// flags. The value or text of the control is never read.
+/// </para>
+/// <para>
+/// UI Automation calls cross into the other application and can be slow, fail or hang. They therefore run on
+/// a thread-pool thread, never on the caller's thread, under a time limit. An answer that arrives after the
+/// limit is ignored, and every failure means "do not insert".
+/// </para>
 /// </summary>
 public static class ExternalTextTargetCapture
 {
-    private const uint GaRoot = 2;
-    private const int MaxAncestorDepth = 8;
+    private static readonly TimeSpan CaptureTimeout = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan RevalidationTimeout = TimeSpan.FromMilliseconds(1500);
 
-    public static TargetCaptureResult CaptureFocusedTarget()
+    // A browser builds its accessibility tree only after the first request, so the first answer can describe
+    // the page instead of the field. The capture is repeated for this long before that answer is accepted.
+    // The window is shorter than the time limit above, so work that outlives the limit never starts another
+    // attempt.
+    private static readonly TimeSpan RetryWindow = TimeSpan.FromMilliseconds(500);
+    private static readonly TimeSpan RetryInterval = TimeSpan.FromMilliseconds(75);
+
+    private static readonly Lazy<bool> s_ownProcessIsElevated = new(ReadOwnElevation);
+
+    /// <summary>
+    /// Observes the focused control. Never throws, never runs UI Automation on the calling thread, and
+    /// completes within about two seconds.
+    /// </summary>
+    public static async Task<TargetCaptureResult> CaptureFocusedTargetAsync()
     {
         try
         {
-            var search = FindFocusedTextElement();
-            if (search.Status != TargetCaptureStatus.Captured || search.Element is null)
-                return new(search.Status, null, search.Message);
-
-            var element = search.Element;
-            var current = element.Current;
-            var supportsValue = element.TryGetCurrentPattern(ValuePattern.Pattern, out var valueObject);
-            var supportsText = element.TryGetCurrentPattern(TextPattern.Pattern, out _);
-
-            if (supportsValue && valueObject is ValuePattern valuePattern && valuePattern.Current.IsReadOnly)
-                return new(TargetCaptureStatus.ReadOnlyField, null, "読み取り専用の入力欄は対象外です。");
-
-            var runtimeId = element.GetRuntimeId();
-            var processName = "unknown";
-            try
-            {
-                using var process = Process.GetProcessById(current.ProcessId);
-                processName = process.ProcessName;
-            }
-            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
-            {
-                // Process metadata is diagnostic only; the process ID remains authoritative.
-            }
-
-            var elementHandle = new IntPtr(current.NativeWindowHandle);
-            var rootHandle = elementHandle != IntPtr.Zero ? GetAncestor(elementHandle, GaRoot) : IntPtr.Zero;
-            var className = GetWindowClassName(elementHandle);
-            var canSafelyInsert = IsSupportedNativeEditClass(className)
-                && elementHandle != IntPtr.Zero
-                && !current.IsPassword
-                && current.IsEnabled
-                && !IsNativeEditReadOnly(elementHandle);
-
-            var snapshot = new ExternalTextTargetSnapshot(
-                current.ProcessId,
-                processName,
-                rootHandle,
-                elementHandle,
-                className,
-                runtimeId,
-                current.ControlType.Id,
-                current.ControlType.ProgrammaticName,
-                current.IsPassword,
-                current.IsEnabled,
-                supportsValue,
-                supportsText,
-                canSafelyInsert,
-                DateTimeOffset.UtcNow);
-
-            return new(TargetCaptureStatus.Captured, snapshot,
-                $"入力先を確認しました: {processName} / {current.LocalizedControlType}");
+            return await Task.Run(CaptureWithRetryAsync)
+                .WaitAsync(CaptureTimeout)
+                .ConfigureAwait(false);
         }
-        catch (ElementNotAvailableException)
+        catch (Exception)
         {
-            return new(TargetCaptureStatus.Unavailable, null, "入力欄が切り替わりました。もう一度実行してください。");
-        }
-        catch (COMException)
-        {
-            return new(TargetCaptureStatus.Unavailable, null, "Windows UI Automationから入力欄の情報を取得できません。");
-        }
-        catch (InvalidOperationException)
-        {
-            return new(TargetCaptureStatus.Unavailable, null, "現在の入力欄を確認できません。");
+            // The target did not answer in time, or something unexpected failed. The work may still be
+            // running; nobody waits for it any more, so whatever it produces later is dropped.
+            return new TargetCaptureResult(TargetCaptureStatus.Unavailable, null, InsertionMessages.CaptureUnavailable);
         }
     }
 
-    public static bool TryRevalidateFocusedTarget(
-        ExternalTextTargetSnapshot snapshot,
-        out string reason)
+    /// <summary>
+    /// Checks that the captured control is still the focused one and may still be inserted into. Never throws,
+    /// never runs UI Automation on the calling thread, and completes within about two seconds.
+    /// </summary>
+    public static async Task<TargetRevalidation> RevalidateAsync(ExternalTextTargetSnapshot snapshot)
     {
-        reason = "元の入力欄が現在もフォーカスされています。";
+        if (snapshot is null)
+            return new TargetRevalidation(false, InsertionMessages.CaptureUnavailable);
+        if (!snapshot.CanSafelyInsert)
+            return new TargetRevalidation(false, InsertionMessages.ForBlockedTarget(snapshot.BlockReason));
+
         try
         {
-            var search = FindFocusedTextElement();
-            if (search.Status != TargetCaptureStatus.Captured || search.Element is null)
-            {
-                reason = search.Message;
-                return false;
-            }
-
-            var focused = search.Element;
-            var current = focused.Current;
-
-            if (current.IsPassword || !current.IsEnabled)
-            {
-                reason = current.IsPassword
-                    ? "入力欄が保護対象に変わりました。"
-                    : "入力欄が無効化されました。";
-                return false;
-            }
-
-            if (current.ProcessId != snapshot.ProcessId)
-            {
-                reason = "入力先アプリケーションが変わりました。";
-                return false;
-            }
-
-            if (current.ControlType.Id != snapshot.ControlTypeId)
-            {
-                reason = "入力欄の種類が変わりました。";
-                return false;
-            }
-
-            if (focused.TryGetCurrentPattern(ValuePattern.Pattern, out var valueObject)
-                && valueObject is ValuePattern valuePattern
-                && valuePattern.Current.IsReadOnly)
-            {
-                reason = "入力欄が読み取り専用に変わりました。";
-                return false;
-            }
-
-            var currentElementHandle = new IntPtr(current.NativeWindowHandle);
-            if (currentElementHandle != snapshot.ElementWindowHandle
-                || !string.Equals(GetWindowClassName(currentElementHandle), snapshot.WindowClassName, StringComparison.Ordinal)
-                || (snapshot.CanSafelyInsert && IsNativeEditReadOnly(currentElementHandle)))
-            {
-                reason = "入力欄のネイティブコントロールが変わりました。";
-                return false;
-            }
-
-            var currentRoot = currentElementHandle != IntPtr.Zero
-                ? GetAncestor(currentElementHandle, GaRoot)
-                : IntPtr.Zero;
-            var foregroundWindow = GetForegroundWindow();
-            if (snapshot.RootWindowHandle != IntPtr.Zero && foregroundWindow != snapshot.RootWindowHandle)
-            {
-                reason = "入力先アプリケーションがフォアグラウンドではありません。";
-                return false;
-            }
-
-            if (snapshot.RootWindowHandle != IntPtr.Zero && currentRoot != snapshot.RootWindowHandle)
-            {
-                reason = "入力先ウィンドウが変わりました。";
-                return false;
-            }
-
-            var runtimeId = focused.GetRuntimeId();
-            if (!snapshot.RuntimeId.SequenceEqual(runtimeId))
-            {
-                reason = "フォーカス先の入力欄が変わりました。";
-                return false;
-            }
-
-            return true;
+            return await Task.Run(() => Revalidate(snapshot))
+                .WaitAsync(RevalidationTimeout)
+                .ConfigureAwait(false);
         }
-        catch (ElementNotAvailableException)
+        catch (Exception)
         {
-            reason = "元の入力欄が閉じられたか、再取得できません。";
-            return false;
+            return new TargetRevalidation(false, InsertionMessages.CaptureUnavailable);
         }
-        catch (COMException)
+    }
+
+    /// <summary>
+    /// Last check before input is sent: the same window is in front, the same window has the keyboard focus
+    /// and it still belongs to the same process. It uses window state only (no UI Automation and no message
+    /// to the target), so it returns at once and is safe on the UI thread.
+    /// </summary>
+    internal static bool IsFocusUnchanged(ExternalTextTargetSnapshot snapshot)
+    {
+        try
         {
-            reason = "入力欄の安全性を再確認できません。";
-            return false;
+            var facts = snapshot.Facts;
+            if (facts.FocusWindow is not nint focusWindow || focusWindow == 0
+                || facts.FocusRootWindow is not nint rootWindow || rootWindow == 0
+                || facts.ElementProcessId is not int processId)
+                return false;
+
+            return InsertionNativeMethods.GetForegroundWindow() == rootWindow
+                && InsertionNativeMethods.TryGetFocusWindow(out var currentFocus)
+                && currentFocus == focusWindow
+                && InsertionNativeMethods.GetRootWindow(focusWindow) == rootWindow
+                && InsertionNativeMethods.GetWindowProcessId(focusWindow) == processId
+                && string.Equals(
+                    InsertionNativeMethods.GetWindowClassName(focusWindow), facts.FocusWindowClass, StringComparison.Ordinal);
         }
-        catch (InvalidOperationException)
+        catch (Exception)
         {
-            reason = "入力欄の状態を再確認できません。";
             return false;
         }
     }
 
-    private static (TargetCaptureStatus Status, AutomationElement? Element, string Message) FindFocusedTextElement()
+    /// <summary>
+    /// Reads the state of a standard edit control again (password box, read-only) immediately before text is
+    /// sent to it. It sends one short query to the control, so it must not run on the UI thread.
+    /// </summary>
+    /// <returns><see cref="InsertionBlockReason.None"/> when the control may still be inserted into.</returns>
+    internal static InsertionBlockReason RecheckNativeEdit(ExternalTextTargetSnapshot snapshot)
     {
-        var focused = AutomationElement.FocusedElement;
-        if (focused is null)
-            return (TargetCaptureStatus.NoFocusedElement, null, "フォーカス中の入力欄を特定できません。");
-
-        var focusedProcessId = focused.Current.ProcessId;
-        var candidate = focused;
-        for (var depth = 0; depth < MaxAncestorDepth && candidate is not null; depth++)
+        try
         {
-            var current = candidate.Current;
-            if (current.ProcessId != focusedProcessId)
+            var editWindow = snapshot.FocusWindowHandle;
+            if (editWindow == IntPtr.Zero)
+                return InsertionBlockReason.IdentityUncertain;
+
+            return InsertionPolicy.CheckNativeEdit(
+                InsertionNativeMethods.GetWindowStyle(editWindow),
+                InsertionNativeMethods.GetPasswordChar(editWindow));
+        }
+        catch (Exception)
+        {
+            return InsertionBlockReason.IdentityUncertain;
+        }
+    }
+
+    private static async Task<TargetCaptureResult> CaptureWithRetryAsync()
+    {
+        var started = Stopwatch.GetTimestamp();
+        var observation = Observe();
+        var foregroundAtStart = observation.Facts.ForegroundWindow;
+
+        // A password field is a final answer. Any other refusal may only mean that the application has not
+        // finished describing itself yet, so it is asked again for a short while.
+        while (observation.Method == InsertionMethod.None
+            && observation.Reason != InsertionBlockReason.Protected
+            && Stopwatch.GetElapsedTime(started) < RetryWindow)
+        {
+            await Task.Delay(RetryInterval).ConfigureAwait(false);
+
+            var next = Observe();
+
+            // Another window in front means the user has moved on. The control that was focused when the
+            // dictation started is the one that counts, so the earlier answer stands.
+            if (next.Facts.ForegroundWindow != foregroundAtStart)
                 break;
 
-            if (current.IsPassword)
-                return (TargetCaptureStatus.ProtectedField, null, "パスワード欄は安全のため対象外です。");
-
-            if (!current.IsEnabled)
-                return (TargetCaptureStatus.ReadOnlyField, null, "無効化された入力欄は対象外です。");
-
-            var isTextControl = current.ControlType == ControlType.Edit
-                || current.ControlType == ControlType.Document
-                || current.ControlType == ControlType.ComboBox;
-            if (isTextControl
-                && (candidate.TryGetCurrentPattern(ValuePattern.Pattern, out _)
-                    || candidate.TryGetCurrentPattern(TextPattern.Pattern, out _)))
-            {
-                return (TargetCaptureStatus.Captured, candidate, "入力先を特定しました。");
-            }
-
-            candidate = TreeWalker.ControlViewWalker.GetParent(candidate);
+            observation = next;
         }
 
-        return (TargetCaptureStatus.NotEditableTextControl, null, "フォーカス先から対応するテキスト入力欄を特定できません。");
+        return ToResult(observation);
     }
 
-    private static bool IsSupportedNativeEditClass(string className) =>
-        className.Equals("Edit", StringComparison.OrdinalIgnoreCase)
-        || className.Equals("RichEdit20W", StringComparison.OrdinalIgnoreCase)
-        || className.Equals("RICHEDIT50W", StringComparison.OrdinalIgnoreCase)
-        || className.Equals("RICHEDIT50WPT", StringComparison.OrdinalIgnoreCase);
-
-    private static string GetWindowClassName(IntPtr hwnd)
+    private static TargetRevalidation Revalidate(ExternalTextTargetSnapshot snapshot)
     {
-        if (hwnd == IntPtr.Zero)
-            return string.Empty;
+        var observation = Observe();
 
-        var buffer = new StringBuilder(256);
-        return GetClassName(hwnd, buffer, buffer.Capacity) > 0 ? buffer.ToString() : string.Empty;
+        if (!InsertionPolicy.IsSameTarget(snapshot.Facts, observation.Facts))
+            return new TargetRevalidation(false, InsertionMessages.TargetChanged);
+
+        // Same control, but its state may have changed, for example to read-only or to a password box.
+        if (observation.Method == InsertionMethod.None)
+            return new TargetRevalidation(false, InsertionMessages.ForBlockedTarget(observation.Reason));
+
+        return observation.Method == snapshot.Method
+            ? new TargetRevalidation(true, InsertionMessages.TargetStillFocused)
+            : new TargetRevalidation(false, InsertionMessages.TargetChanged);
     }
 
-    private static bool IsNativeEditReadOnly(IntPtr hwnd)
+    /// <summary>
+    /// Gathers the facts about the focused control once. Each value is read on its own, so one value that
+    /// cannot be read never hides another; in particular a password flag is still seen when something else fails.
+    /// </summary>
+    private static Observation Observe()
     {
-        if (hwnd == IntPtr.Zero)
-            return true;
+        var focusBefore = FocusState.Read();
 
-        const int GwlStyle = -16;
-        const long EsReadOnly = 0x0800;
-        return (GetWindowLong(hwnd, GwlStyle) & EsReadOnly) != 0;
+        bool? elementFound;
+        AutomationElement? element = null;
+        try
+        {
+            // Only the focused element itself is examined. Its ancestors say nothing about what the keyboard
+            // input will reach, and a password flag exists on the field only.
+            element = AutomationElement.FocusedElement;
+            elementFound = element is not null;
+        }
+        catch (Exception)
+        {
+            elementFound = null;
+        }
+
+        bool? isPassword = null;
+        bool? hasKeyboardFocus = null;
+        bool? isEnabled = null;
+        int? controlTypeId = null;
+        var controlTypeName = string.Empty;
+        int? elementProcessId = null;
+        nint? elementWindow = null;
+        IReadOnlyList<int>? runtimeId = null;
+        bool? hasValuePattern = null;
+        bool? valueIsReadOnly = null;
+        if (element is not null)
+        {
+            isPassword = ReadBool(element, AutomationElement.IsPasswordProperty);
+            hasKeyboardFocus = ReadBool(element, AutomationElement.HasKeyboardFocusProperty);
+            isEnabled = ReadBool(element, AutomationElement.IsEnabledProperty);
+            (controlTypeId, controlTypeName) = ReadControlType(element);
+            elementProcessId = ReadProcessId(element);
+            elementWindow = ReadWindowHandle(element);
+            runtimeId = ReadRuntimeId(element);
+            hasValuePattern = ReadHasValuePattern(element);
+            if (hasValuePattern == true)
+                valueIsReadOnly = ReadBool(element, ValuePattern.IsReadOnlyProperty);
+        }
+
+        // The window state is read before and after the element. If the focus moved in between, the two
+        // halves may describe different controls, so the window side counts as unknown.
+        var focusAfter = FocusState.Read();
+        nint? foregroundWindow = focusBefore.Foreground == focusAfter.Foreground ? focusAfter.Foreground : null;
+        nint? focusWindow = focusBefore.Focus == focusAfter.Focus ? focusAfter.Focus : null;
+
+        int? focusProcessId = null;
+        nint? focusRootWindow = null;
+        string? focusClass = null;
+        string? focusRealClass = null;
+        long? focusStyle = null;
+        int? focusPasswordChar = null;
+        bool? targetIsElevated = null;
+        try
+        {
+            if (focusWindow is nint focus && focus != 0)
+            {
+                focusProcessId = InsertionNativeMethods.GetWindowProcessId(focus);
+                focusRootWindow = InsertionNativeMethods.GetRootWindow(focus);
+                focusClass = InsertionNativeMethods.GetWindowClassName(focus);
+                focusRealClass = InsertionNativeMethods.GetRealWindowClassName(focus);
+
+                // Only a standard edit control is asked about its state; the query means nothing to other windows.
+                if (InsertionPolicy.IsReplaceSelectionClass(focusClass) || InsertionPolicy.IsReplaceSelectionClass(focusRealClass))
+                {
+                    focusStyle = InsertionNativeMethods.GetWindowStyle(focus);
+                    focusPasswordChar = InsertionNativeMethods.GetPasswordChar(focus);
+                }
+            }
+
+            // The rights are those of the process that receives the input. When the focus window is unknown,
+            // the window in front is used so that an elevated application is still named as the reason.
+            var receivingProcessId = focusProcessId
+                ?? (foregroundWindow is nint foreground && foreground != 0
+                    ? InsertionNativeMethods.GetWindowProcessId(foreground)
+                    : null);
+            if (receivingProcessId is int receiver)
+                targetIsElevated = InsertionNativeMethods.IsProcessElevated(receiver);
+        }
+        catch (Exception)
+        {
+            // Whatever was not read stays unknown, which blocks insertion.
+        }
+
+        var facts = new TargetFacts(
+            FocusedElementFound: elementFound,
+            HasKeyboardFocus: hasKeyboardFocus,
+            IsEnabled: isEnabled,
+            IsPassword: isPassword,
+            ControlTypeId: controlTypeId,
+            ElementProcessId: elementProcessId,
+            ElementWindow: elementWindow,
+            RuntimeId: runtimeId,
+            HasValuePattern: hasValuePattern,
+            ValueIsReadOnly: valueIsReadOnly,
+            ForegroundWindow: foregroundWindow,
+            FocusWindow: focusWindow,
+            FocusRootWindow: focusRootWindow,
+            FocusWindowProcessId: focusProcessId,
+            FocusWindowClass: focusClass,
+            FocusWindowRealClass: focusRealClass,
+            FocusWindowStyle: focusStyle,
+            FocusWindowPasswordChar: focusPasswordChar,
+            TargetIsElevated: targetIsElevated,
+            OwnProcessId: Environment.ProcessId,
+            OwnProcessIsElevated: s_ownProcessIsElevated.Value);
+
+        var (method, reason) = InsertionPolicy.Decide(facts);
+        return new Observation(facts, controlTypeName, method, reason);
     }
 
-    [DllImport("user32.dll", EntryPoint = "GetWindowLongW", SetLastError = true)]
-    private static extern int GetWindowLong(IntPtr hwnd, int index);
+    private static TargetCaptureResult ToResult(Observation observation)
+    {
+        var processName = ReadProcessName(observation.Facts.ElementProcessId ?? observation.Facts.FocusWindowProcessId);
+        var snapshot = new ExternalTextTargetSnapshot(
+            observation.Facts,
+            processName,
+            observation.ControlTypeName,
+            observation.Method,
+            observation.Reason,
+            DateTimeOffset.UtcNow);
 
-    [DllImport("user32.dll")]
-    private static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
+        if (observation.Method != InsertionMethod.None)
+            return new TargetCaptureResult(TargetCaptureStatus.Captured, snapshot, InsertionMessages.TargetConfirmed(processName));
 
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern IntPtr GetForegroundWindow();
+        var status = observation.Reason switch
+        {
+            InsertionBlockReason.NoFocusedElement => TargetCaptureStatus.NoFocusedElement,
+            InsertionBlockReason.Protected => TargetCaptureStatus.ProtectedField,
+            InsertionBlockReason.ReadOnly or InsertionBlockReason.Disabled => TargetCaptureStatus.ReadOnlyField,
+            InsertionBlockReason.NotEditable or InsertionBlockReason.Unsupported => TargetCaptureStatus.NotEditableTextControl,
+            _ => TargetCaptureStatus.Unavailable
+        };
+        return new TargetCaptureResult(status, snapshot, InsertionMessages.ForBlockedTarget(observation.Reason));
+    }
 
-    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    private static extern int GetClassName(IntPtr hwnd, StringBuilder className, int maxCount);
+    // A property the provider does not support comes back as a marker object, not as a default value, so
+    // "false" is only ever reported when the application actually said so.
+    private static bool? ReadBool(AutomationElement element, AutomationProperty property)
+    {
+        try
+        {
+            return element.GetCurrentPropertyValue(property, ignoreDefaultValue: true) as bool?;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    private static (int? Id, string Name) ReadControlType(AutomationElement element)
+    {
+        try
+        {
+            if (element.GetCurrentPropertyValue(AutomationElement.ControlTypeProperty, ignoreDefaultValue: true) is ControlType controlType)
+                return (controlType.Id, controlType.ProgrammaticName);
+        }
+        catch (Exception)
+        {
+            // Reported as unknown below.
+        }
+
+        return (null, string.Empty);
+    }
+
+    private static int? ReadProcessId(AutomationElement element)
+    {
+        try
+        {
+            return element.GetCurrentPropertyValue(AutomationElement.ProcessIdProperty, ignoreDefaultValue: true) as int?;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    // A control drawn inside another window has no window handle of its own; that is reported as 0.
+    // Only a failed read is unknown.
+    private static nint? ReadWindowHandle(AutomationElement element)
+    {
+        try
+        {
+            return element.GetCurrentPropertyValue(AutomationElement.NativeWindowHandleProperty, ignoreDefaultValue: true) is int handle
+                ? handle
+                : 0;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    private static IReadOnlyList<int>? ReadRuntimeId(AutomationElement element)
+    {
+        try
+        {
+            return element.GetRuntimeId() is { Length: > 0 } runtimeId ? runtimeId : null;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    // Asks only whether the control can report a value; the value itself is never requested.
+    private static bool? ReadHasValuePattern(AutomationElement element)
+    {
+        try
+        {
+            return element.TryGetCurrentPattern(ValuePattern.Pattern, out _);
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    // The name is for display and diagnostics only; the process id is what identifies the target.
+    private static string ReadProcessName(int? processId)
+    {
+        if (processId is not int id)
+            return "unknown";
+
+        try
+        {
+            using var process = Process.GetProcessById(id);
+            return process.ProcessName;
+        }
+        catch (Exception)
+        {
+            return "unknown";
+        }
+    }
+
+    // When VoiceFlow's own rights cannot be read it is treated as not elevated, which keeps elevated targets blocked.
+    private static bool ReadOwnElevation()
+    {
+        try
+        {
+            return Environment.IsPrivilegedProcess;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
+    private sealed record Observation(
+        TargetFacts Facts,
+        string ControlTypeName,
+        InsertionMethod Method,
+        InsertionBlockReason Reason);
+
+    /// <summary>The foreground window and the keyboard focus window at one moment.</summary>
+    private readonly record struct FocusState(nint? Foreground, nint? Focus)
+    {
+        public static FocusState Read()
+        {
+            try
+            {
+                nint foreground = InsertionNativeMethods.GetForegroundWindow();
+                return InsertionNativeMethods.TryGetFocusWindow(out var focus)
+                    ? new FocusState(foreground, focus)
+                    : new FocusState(foreground, null);
+            }
+            catch (Exception)
+            {
+                return new FocusState(null, null);
+            }
+        }
+    }
 }
