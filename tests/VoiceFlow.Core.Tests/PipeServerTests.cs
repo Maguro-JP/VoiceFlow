@@ -120,6 +120,35 @@ public class PipeServerTests
     }
 
     [Fact]
+    public async Task Start_that_is_refused_tells_the_client_why()
+    {
+        await using var service = new VoiceFlowRecognitionService(() => new FakeEngine());
+        var server = new VoiceFlowPipeServer(service, _pipeName);
+        server.Start();
+        var client = new VoiceFlowClient(_pipeName);
+        Assert.True((await client.StartTranscriptionAsync().WaitAsync(Limit)).Success);
+
+        var refused = await client.StartTranscriptionAsync().WaitAsync(Limit);
+
+        Assert.False(refused.Success);
+        Assert.Equal("recognition_start_failed", refused.ErrorCode);
+        Assert.Equal("A transcription session is already active.", refused.ErrorMessage);
+        await server.StopAsync().WaitAsync(Limit);
+    }
+
+    [Fact]
+    public async Task Server_stops_cleanly_when_the_pipe_could_not_be_created()
+    {
+        await using var service = new VoiceFlowRecognitionService(() => new FakeEngine());
+
+        // "anonymous" is a reserved pipe name, so the listener cannot be created.
+        var server = new VoiceFlowPipeServer(service, "anonymous");
+        server.Start();
+
+        await server.StopAsync().WaitAsync(Limit);
+    }
+
+    [Fact]
     public async Task Server_can_be_stopped_by_a_blocked_ui_thread()
     {
         await using var service = new VoiceFlowRecognitionService(() => new FakeEngine());

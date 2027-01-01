@@ -15,6 +15,13 @@ public sealed class SystemSpeechRecognitionEngine : IVoiceRecognitionEngine
     private TaskCompletionSource<string>? _completion;
     private bool _started;
 
+    // The level of the recognition in progress. Each recognition writes to its own meter, so a level
+    // event that arrives after recognition has ended cannot show up as the current level.
+    private volatile InputMeter? _meter;
+
+    // Never completed: the Windows recognizer does not report a microphone that stops delivering audio.
+    private readonly TaskCompletionSource<CaptureEndReason> _captureEnded = new();
+
     public event EventHandler<RecognitionTextEventArgs>? PartialResult;
     public event EventHandler<RecognitionTextEventArgs>? FinalResult;
     public event EventHandler<RecognitionErrorEventArgs>? Error;
@@ -23,6 +30,10 @@ public sealed class SystemSpeechRecognitionEngine : IVoiceRecognitionEngine
     public string EngineId => "windows-system-speech";
     public IReadOnlyList<string> SupportedLanguages => SpeechRecognitionEngine.InstalledRecognizers()
         .Select(r => r.Culture.Name).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+
+    public Task<CaptureEndReason> CaptureEnded => _captureEnded.Task;
+
+    public float InputLevel => _meter?.Level ?? 0f;
 
     public Task StartAsync(string language, IReadOnlyList<string>? vocabulary, CancellationToken cancellationToken)
     {
@@ -62,6 +73,9 @@ public sealed class SystemSpeechRecognitionEngine : IVoiceRecognitionEngine
             lock (_sync)
                 _recognized.Clear();
 
+            // The recognizer reports the level as a whole number from 0 to 100.
+            var meter = new InputMeter();
+            recognizer.AudioLevelUpdated += (_, e) => meter.Level = Math.Clamp(e.AudioLevel / 100f, 0f, 1f);
             recognizer.SpeechHypothesized += (_, e) =>
                 PartialResult?.Invoke(this, new RecognitionTextEventArgs(e.Result.Text, e.Result.Confidence));
             recognizer.SpeechRecognized += (_, e) =>
@@ -96,6 +110,7 @@ public sealed class SystemSpeechRecognitionEngine : IVoiceRecognitionEngine
 
             _recognizer = recognizer;
             _completion = completion;
+            _meter = meter;
             _started = true;
             recognizer.RecognizeAsync(RecognizeMode.Multiple);
             return Task.CompletedTask;
@@ -105,6 +120,7 @@ public sealed class SystemSpeechRecognitionEngine : IVoiceRecognitionEngine
             _started = false;
             _recognizer = null;
             _completion = null;
+            _meter = null;
             recognizer?.Dispose();
             throw;
         }
@@ -156,6 +172,7 @@ public sealed class SystemSpeechRecognitionEngine : IVoiceRecognitionEngine
         {
             _recognizer = null;
             _completion = null;
+            _meter = null;
             _started = false;
         }
 
@@ -168,5 +185,10 @@ public sealed class SystemSpeechRecognitionEngine : IVoiceRecognitionEngine
         var completion = _completion;
         if (recognizer is not null && completion is not null)
             await CancelAndDisposeAsync(recognizer, completion);
+    }
+
+    private sealed class InputMeter
+    {
+        public volatile float Level;
     }
 }

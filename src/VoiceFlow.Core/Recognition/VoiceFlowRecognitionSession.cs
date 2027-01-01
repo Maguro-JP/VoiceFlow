@@ -26,6 +26,16 @@ public sealed class VoiceFlowRecognitionSession : IAsyncDisposable
 
     public string EngineId => _engine.EngineId;
 
+    /// <summary>
+    /// Completes when recording ends by itself, for example because the microphone was unplugged or the
+    /// longest recording time was reached. Stopping the session afterwards still returns what was said.
+    /// Never completes for engines that cannot tell.
+    /// </summary>
+    public Task<CaptureEndReason> CaptureEnded => _engine.CaptureEnded;
+
+    /// <summary>Current input level from 0 to 1. 0 when nothing is being recorded or the engine does not know it.</summary>
+    public float InputLevel => _engine.InputLevel;
+
     public string GetCurrentText()
     {
         lock (_sync)

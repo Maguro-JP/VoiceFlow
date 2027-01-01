@@ -30,20 +30,24 @@ public sealed class VoiceFlowRecognitionService : IAsyncDisposable
         string language, IReadOnlyList<string>? vocabulary, CancellationToken cancellationToken)
     {
         if (_activeSession is not null)
-            throw new InvalidOperationException("A transcription session is already active.");
+            throw new VoiceFlowRecognitionException(
+                VoiceFlowErrorReason.SessionBusy, "A transcription session is already active.");
 
         await _gate.WaitAsync(cancellationToken);
         try
         {
             ObjectDisposedException.ThrowIf(_shutdown.IsCancellationRequested, this);
             if (_activeSession is not null)
-                throw new InvalidOperationException("A transcription session is already active.");
+                throw new VoiceFlowRecognitionException(
+                    VoiceFlowErrorReason.SessionBusy, "A transcription session is already active.");
 
             var engine = _engineFactory();
             if (!engine.IsAvailable || !engine.SupportedLanguages.Contains(language, StringComparer.OrdinalIgnoreCase))
             {
                 await engine.DisposeAsync();
-                throw new InvalidOperationException($"The selected recognition engine is unavailable or does not support {language}. Check the engine configuration, model files, and installed speech resources.");
+                throw new VoiceFlowRecognitionException(
+                    VoiceFlowErrorReason.EngineUnavailable,
+                    $"The selected recognition engine is unavailable or does not support {language}. Check the engine configuration, model files, and installed speech resources.");
             }
 
             var session = new VoiceFlowRecognitionSession(engine, Guid.NewGuid().ToString("N"), language);

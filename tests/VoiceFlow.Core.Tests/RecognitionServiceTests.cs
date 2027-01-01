@@ -24,7 +24,9 @@ public class RecognitionServiceTests
     {
         await using var service = new VoiceFlowRecognitionService(() => new FakeEngine());
         await service.StartAsync("ja-JP", null, default);
-        await Assert.ThrowsAsync<InvalidOperationException>(() => service.StartAsync("ja-JP", null, default));
+        var failure = await Assert.ThrowsAsync<VoiceFlowRecognitionException>(
+            () => service.StartAsync("ja-JP", null, default));
+        Assert.Equal(VoiceFlowErrorReason.SessionBusy, failure.Reason);
     }
 
     [Fact]
@@ -51,8 +53,64 @@ public class RecognitionServiceTests
     {
         var engine = new FakeEngine();
         await using var service = new VoiceFlowRecognitionService(() => engine);
-        await Assert.ThrowsAsync<InvalidOperationException>(() => service.StartAsync("xx-XX", null, default));
+        var failure = await Assert.ThrowsAsync<VoiceFlowRecognitionException>(
+            () => service.StartAsync("xx-XX", null, default));
+        Assert.Equal(VoiceFlowErrorReason.EngineUnavailable, failure.Reason);
         Assert.True(engine.Disposed);
+    }
+
+    [Fact]
+    public async Task Unavailable_engine_is_rejected()
+    {
+        var engine = new FakeEngine { IsAvailable = false };
+        await using var service = new VoiceFlowRecognitionService(() => engine);
+        var failure = await Assert.ThrowsAsync<VoiceFlowRecognitionException>(
+            () => service.StartAsync("ja-JP", null, default));
+        Assert.Equal(VoiceFlowErrorReason.EngineUnavailable, failure.Reason);
+        Assert.True(engine.Disposed);
+    }
+
+    [Fact]
+    public async Task Failure_with_a_known_reason_is_still_an_invalid_operation()
+    {
+        // Callers that do not look at the reason catch InvalidOperationException.
+        await using var service = new VoiceFlowRecognitionService(() => new FakeEngine { IsAvailable = false });
+        await Assert.ThrowsAnyAsync<InvalidOperationException>(() => service.StartAsync("ja-JP", null, default));
+    }
+
+    [Fact]
+    public async Task Reason_given_by_the_engine_reaches_the_caller()
+    {
+        var engines = new Queue<FakeEngine>([
+            new() { StartFailure = new VoiceFlowRecognitionException(VoiceFlowErrorReason.MicrophoneUnavailable, "no microphone") },
+            new()]);
+        var failed = engines.Peek();
+        await using var service = new VoiceFlowRecognitionService(engines.Dequeue);
+
+        var failure = await Assert.ThrowsAsync<VoiceFlowRecognitionException>(
+            () => service.StartAsync("ja-JP", null, default));
+
+        Assert.Equal(VoiceFlowErrorReason.MicrophoneUnavailable, failure.Reason);
+        Assert.True(failed.Disposed);
+        await service.StartAsync("ja-JP", null, default);
+    }
+
+    [Fact]
+    public async Task Capture_end_and_input_level_are_visible_through_the_session()
+    {
+        var engine = new FakeEngine { InputLevel = 0.5f };
+        await using var service = new VoiceFlowRecognitionService(() => engine);
+        var session = await service.StartAsync("ja-JP", null, default);
+
+        Assert.Equal("fake", session.EngineId);
+        Assert.Equal(0.5f, session.InputLevel);
+        Assert.False(session.CaptureEnded.IsCompleted);
+
+        engine.EndCapture(CaptureEndReason.MaxDurationReached);
+        Assert.Equal(CaptureEndReason.MaxDurationReached, await session.CaptureEnded.WaitAsync(Limit));
+
+        // The session is still there: stopping it is what returns the text recorded so far.
+        Assert.Equal("結果", await service.StopAsync(session.SessionId, default));
     }
 
     [Fact]

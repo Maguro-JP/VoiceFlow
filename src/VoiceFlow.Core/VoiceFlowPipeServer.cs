@@ -49,8 +49,15 @@ public sealed class VoiceFlowPipeServer
 
         if (_serverTask is not null)
         {
-            try { await _serverTask; }
-            catch (OperationCanceledException) { }
+            try
+            {
+                await _serverTask;
+            }
+            catch (Exception)
+            {
+                // Either the listener was cancelled just now, or it had already failed, for example
+                // because the pipe could not be created. Shutdown must finish in both cases.
+            }
         }
 
         await Task.WhenAll(_connections.Keys);
@@ -96,10 +103,13 @@ public sealed class VoiceFlowPipeServer
         }
     }
 
+    // The number of pipe instances is not limited here. An instance keeps counting until the client
+    // has closed its end too, so a fixed limit could be reached by clients that were already answered,
+    // and the listener would then fail for good. _connectionSlots limits how many are served at once.
     private NamedPipeServerStream CreateListener() => new(
         _pipeName,
         PipeDirection.InOut,
-        MaxConnections + 1, // Connections being served, plus the one listening.
+        NamedPipeServerStream.MaxAllowedServerInstances,
         PipeTransmissionMode.Byte,
         PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
 
