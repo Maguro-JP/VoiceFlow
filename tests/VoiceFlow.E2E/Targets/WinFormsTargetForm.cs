@@ -21,7 +21,7 @@ internal sealed class WinFormsTargetForm : IDisposable
 
         _form = new Forms.Form
         {
-            Text = "VoiceFlow E2E - Windows Forms",
+            Text = TargetHost.TitlePrefix + "Windows Forms",
             StartPosition = Forms.FormStartPosition.Manual,
             Location = new Drawing.Point(left, top),
             ClientSize = new Drawing.Size(420, 90),

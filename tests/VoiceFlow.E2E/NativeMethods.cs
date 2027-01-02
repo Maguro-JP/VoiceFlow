@@ -26,6 +26,7 @@ internal static class NativeMethods
     public const uint WM_CLOSE = 0x0010;
     public const uint EM_GETSEL = 0x00B0;
     public const uint EM_SETSEL = 0x00B1;
+    public const uint EM_SETLIMITTEXT = 0x00C5;
 
     // Window relationships and placement.
     public const uint GA_ROOT = 2;

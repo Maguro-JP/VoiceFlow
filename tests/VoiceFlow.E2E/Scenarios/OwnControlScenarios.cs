@@ -16,6 +16,35 @@ internal sealed class OwnControlScenarios(Session session)
 
     public string NativeEdit() => InsertedWithoutClipboard(session.Targets.Native.Edit);
 
+    /// <summary>
+    /// A field that takes fewer characters than were recognized would cut the text off without a word, so the
+    /// app has to leave it alone and copy.
+    /// </summary>
+    public string NativeEditWithLengthLimit()
+    {
+        const int unlimited = 0;
+        var edit = session.Targets.Native.Edit;
+        void Limit(int characters) => session.Targets.Invoke(
+            () => NativeMethods.SendMessage(edit.FocusWindow, NativeMethods.EM_SETLIMITTEXT, characters, IntPtr.Zero));
+
+        Limit(10);
+        try
+        {
+            Arrange(edit, TextBeforeCaret + TextAfterCaret, TextBeforeCaret.Length);
+            var result = session.Dictation.Run(session.CaptureListeningOverlayOnce);
+            result.Expect("insert-result", "status", "TooLong");
+            var text = session.Targets.Invoke(edit.ReadText);
+            if (text != TextBeforeCaret + TextAfterCaret)
+                throw new ScenarioFailure($"The {edit.Name} holds {Readable.Quote(text)} although the text does not fit.");
+            Expectations.CopiedToClipboard(result, session.Options.Expect);
+            return result.Summary();
+        }
+        finally
+        {
+            Limit(unlimited);
+        }
+    }
+
     public string WinFormsTextBox() => InsertedWithoutClipboard(session.Targets.WinForms.TextBox);
 
     public string WpfTextBox() => Pasted(pictureOnClipboard: false);
@@ -23,17 +52,16 @@ internal sealed class OwnControlScenarios(Session session)
     public string WpfTextBoxWithPictureOnClipboard() => Pasted(pictureOnClipboard: true);
 
     public string WpfPassword() =>
-        CopiedInstead(session.Targets.Wpf.Password, "", expectedReason: "Protected", acceptRefusedInsertResult: false);
+        CopiedInstead(session.Targets.Wpf.Password, "", expectedReason: "Protected");
 
     public string WinFormsPassword() =>
-        CopiedInstead(session.Targets.WinForms.PasswordBox, "", expectedReason: null, acceptRefusedInsertResult: true);
+        CopiedInstead(session.Targets.WinForms.PasswordBox, "", expectedReason: "Protected");
 
     public string WpfReadOnly() =>
         CopiedInstead(
             session.Targets.Wpf.ReadOnly,
             "This text cannot be edited.",
-            expectedReason: null,
-            acceptRefusedInsertResult: true,
+            expectedReason: "ReadOnly",
             whenFinished: () => session.Screenshots.CaptureWindow(
                 "overlay-result.png",
                 session.App.FindOverlay,
@@ -61,6 +89,9 @@ internal sealed class OwnControlScenarios(Session session)
                     throw new ScenarioFailure(
                         $"The keyboard focus could not be moved to the {second.Name}. {Foreground.Describe()}");
             });
+
+        // Without an accepted first box the scenario would prove nothing about the focus.
+        result.Expect("target-captured", "method", "CtrlV");
 
         var firstNow = session.Targets.Invoke(first.ReadText);
         var secondNow = session.Targets.Invoke(second.ReadText);
@@ -142,8 +173,7 @@ internal sealed class OwnControlScenarios(Session session)
     private string CopiedInstead(
         TargetControl target,
         string initialText,
-        string? expectedReason,
-        bool acceptRefusedInsertResult,
+        string expectedReason,
         Action? whenFinished = null)
     {
         Arrange(target, initialText, caret: null);
@@ -151,11 +181,9 @@ internal sealed class OwnControlScenarios(Session session)
         whenFinished?.Invoke();
 
         result.Expect("target-captured", "method", "None");
-        if (expectedReason is not null)
-            result.Expect("target-captured", "reason", expectedReason);
+        result.Expect("target-captured", "reason", expectedReason);
 
-        if (result.Find("insert-result") is { } inserted
-            && (!acceptRefusedInsertResult || inserted["status"] is "Inserted" or "PasteSent"))
+        if (result.Find("insert-result") is { } inserted)
             throw new ScenarioFailure(
                 $"The app went on to insert ('{inserted}') although the {target.Name} has to be refused.");
 
@@ -219,5 +247,8 @@ internal sealed class OwnControlScenarios(Session session)
             throw new ScenarioFailure(
                 $"The text inserted into the {target.Name} does not contain '{session.Options.Expect}': " +
                 $"{Readable.Quote(inserted)}. {result.Summary()}");
+        if (inserted.Length != result.TranscriptLength)
+            throw new ScenarioFailure(
+                $"{inserted.Length} characters arrived in the {target.Name} instead of the {result.TranscriptLength} recognized. {result.Summary()}");
     }
 }

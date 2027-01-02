@@ -12,6 +12,11 @@ internal sealed class OutputFolder(string path)
         "stopped-at-time-limit.png"
     ];
 
+    /// <summary>Where the app records failures. The path is fixed by the app.</summary>
+    public static string ErrorLogPath { get; } = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "MaguroJP", "VoiceFlow", "error.log");
+
     /// <summary>Where the app writes its event log during this run.</summary>
     public string EventLogPath => Path.Combine(path, "events.log");
 
@@ -52,9 +57,7 @@ internal sealed class OutputFolder(string path)
     public void CopyErrorLogTail(DateTime runStartedAtUtc, Action<string> note)
     {
         const int lineLimit = 200;
-        var source = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "MaguroJP", "VoiceFlow", "error.log");
+        var source = ErrorLogPath;
         try
         {
             if (!File.Exists(source))

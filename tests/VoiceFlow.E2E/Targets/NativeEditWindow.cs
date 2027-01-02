@@ -36,7 +36,7 @@ internal sealed class NativeEditWindow : IDisposable
             throw new Win32Exception(Marshal.GetLastWin32Error(), "The window class for the Win32 target could not be registered.");
 
         Handle = CreateWindowExW(
-            0, ClassName, "VoiceFlow E2E - Win32 EDIT", WS_OVERLAPPEDWINDOW,
+            0, ClassName, TargetHost.TitlePrefix + "Win32 EDIT", WS_OVERLAPPEDWINDOW,
             left, top, 440, 110, IntPtr.Zero, IntPtr.Zero, _instance, IntPtr.Zero);
         if (Handle == IntPtr.Zero)
             throw new Win32Exception(Marshal.GetLastWin32Error(), "The Win32 target window could not be created.");

@@ -19,6 +19,12 @@ internal sealed class DictationResult(IReadOnlyList<AppEvent> events)
                 $"Expected {eventName} with {field}={string.Join(" or ", accepted)}, but the app logged '{appEvent}'. All events: {Describe()}");
     }
 
+    /// <summary>How many characters the app recognized.</summary>
+    public int TranscriptLength =>
+        int.TryParse(Require("transcribed")["chars"], out var length)
+            ? length
+            : throw new ScenarioFailure($"'transcribed' has no usable number of characters. All events: {Describe()}");
+
     public string Describe() => EventLogReader.Describe(events);
 
     /// <summary>The decisions the app took, in one line for the report.</summary>
@@ -68,7 +74,8 @@ internal sealed class Dictation(EventLogReader log, string shortcutName, Action 
     /// <param name="afterStopRequest">Runs right after the second press of the shortcut.</param>
     public DictationResult Run(Action? whileListening = null, Action? afterStopRequest = null)
     {
-        FinishEarlierDictation();
+        if (_unfinishedSince is not null)
+            throw new InvalidOperationException("The earlier dictation has to be finished before the scenario prepares its target.");
 
         var mark = log.Mark();
         _unfinishedSince = mark;
@@ -108,9 +115,10 @@ internal sealed class Dictation(EventLogReader log, string shortcutName, Action 
 
     /// <summary>
     /// Brings the app back to idle when an earlier scenario stopped in the middle of a dictation, so that
-    /// one failure does not turn into a failure of every scenario after it.
+    /// one failure does not turn into a failure of every scenario after it. Called before a scenario prepares
+    /// its target, because finishing may still insert text or change the clipboard.
     /// </summary>
-    private void FinishEarlierDictation()
+    public void FinishEarlierDictation()
     {
         if (_unfinishedSince is not { } mark)
             return;

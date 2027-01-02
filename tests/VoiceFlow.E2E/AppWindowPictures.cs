@@ -40,7 +40,7 @@ internal static class AppWindowPictures
             Pauses.BeforeScreenshot,
             raise: true);
 
-        // The Settings window is modal. It is closed whether or not the picture worked.
+        // Left open, the Settings window would cover the windows of the scenarios.
         var settings = FindSettingsWindow();
         if (settings == IntPtr.Zero)
             return;

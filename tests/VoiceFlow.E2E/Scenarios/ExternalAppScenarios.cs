@@ -47,7 +47,7 @@ internal sealed partial class ExternalAppScenarios(Session session) : IDisposabl
                 started.Add(owner);
             }
 
-            PlaceSentinelOnClipboard();
+            var clipboard = PlaceSentinelOnClipboard();
             GiveKeyboardToNotepad(window, processId);
             var result = session.Dictation.Run(session.CaptureListeningOverlayOnce);
 
@@ -57,6 +57,7 @@ internal sealed partial class ExternalAppScenarios(Session session) : IDisposabl
                     $"Notepad's text area holds {Readable.Quote(text)}, which does not contain " +
                     $"'{session.Options.Expect}'. {result.Summary()}");
 
+            Expectations.ClipboardIsBack(clipboard, result);
             return result.Summary();
         }
         finally
@@ -71,7 +72,7 @@ internal sealed partial class ExternalAppScenarios(Session session) : IDisposabl
     public string EdgeTextarea()
     {
         var page = OpenPage();
-        PlaceSentinelOnClipboard();
+        var clipboard = PlaceSentinelOnClipboard();
         GiveKeyboardToTextarea(page);
 
         var result = session.Dictation.Run(session.CaptureListeningOverlayOnce);
@@ -85,6 +86,11 @@ internal sealed partial class ExternalAppScenarios(Session session) : IDisposabl
             throw new ScenarioFailure(
                 $"{state.PasswordLength} characters arrived in the password field of the page. {result.Summary()}");
 
+        if (state.TextareaLength != result.TranscriptLength)
+            throw new ScenarioFailure(
+                $"The textarea holds {state.TextareaLength} characters instead of the {result.TranscriptLength} recognized. {result.Summary()}");
+
+        Expectations.ClipboardIsBack(clipboard, result);
         return $"{result.Summary()}; textarea holds {state.TextareaLength} characters; password field is empty";
     }
 
@@ -137,7 +143,7 @@ internal sealed partial class ExternalAppScenarios(Session session) : IDisposabl
 
     public void Dispose() => ClosePage();
 
-    private void PlaceSentinelOnClipboard() =>
+    private ClipboardState PlaceSentinelOnClipboard() =>
         session.Targets.Invoke(() => ClipboardState.WithSentinel(session.Targets.ClipboardOwner));
 
     // ---- Notepad ----
@@ -280,7 +286,16 @@ internal sealed partial class ExternalAppScenarios(Session session) : IDisposabl
                 $"Edge windows: {(titles.Count == 0 ? "none" : string.Join(" / ", titles))}");
         }
 
-        _edge = _edge with { Window = window };
+        // Edge can hand the page over to another process of its own and end the one that was started.
+        var owner = _edge.Browser;
+        var ownerId = WindowFinder.ProcessIdOf(window);
+        if (ownerId != owner.Id)
+        {
+            owner = Process.GetProcessById(ownerId);
+            session.Processes.Track(owner);
+        }
+
+        _edge = _edge with { Browser = owner, Window = window };
         return _edge;
     }
 

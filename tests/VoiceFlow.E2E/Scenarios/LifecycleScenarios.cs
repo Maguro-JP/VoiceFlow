@@ -38,6 +38,9 @@ internal sealed class LifecycleScenarios(Session session)
     /// <summary>"VoiceFlow.exe --exit" must end the running app cleanly, and end cleanly itself.</summary>
     public string Exit()
     {
+        if (session.App.ExitNotice() is { } ended)
+            throw new ScenarioFailure($"{ended} It should have been running until this scenario asks it to end.");
+
         var mark = session.Log.Mark();
         var watch = Stopwatch.StartNew();
         var request = session.App.StartAgain("--exit");
@@ -56,8 +59,8 @@ internal sealed class LifecycleScenarios(Session session)
             throw new ScenarioFailure(
                 $"VoiceFlow ended with exit code {session.App.Process.ExitCode} instead of 0 after '--exit'.");
 
-        var logged = session.Log.Since(mark).Any(appEvent => appEvent.Name == "exit-requested");
-        return $"both processes ended with exit code 0 after {watch.Elapsed.TotalSeconds:0.0} s; " +
-               $"exit-requested logged: {(logged ? "yes" : "no")}";
+        if (session.Log.Since(mark).All(appEvent => appEvent.Name != "exit-requested"))
+            throw new ScenarioFailure("VoiceFlow ended, but it did not log 'exit-requested', so something else ended it.");
+        return $"both processes ended with exit code 0 after {watch.Elapsed.TotalSeconds:0.0} s";
     }
 }

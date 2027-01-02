@@ -35,7 +35,7 @@ internal sealed class WpfTargetWindow
 
         _window = new Window
         {
-            Title = "VoiceFlow E2E - WPF",
+            Title = TargetHost.TitlePrefix + "WPF",
             WindowStartupLocation = WindowStartupLocation.Manual,
             Left = left,
             Top = top,

@@ -9,6 +9,9 @@ namespace VoiceFlow.E2E.Targets;
 /// </summary>
 internal sealed class TargetHost : IDisposable
 {
+    /// <summary>How the titles of all target windows begin.</summary>
+    public const string TitlePrefix = "VoiceFlow E2E - ";
+
     private readonly Thread _thread;
     private readonly ManualResetEventSlim _started = new();
     private Dispatcher? _dispatcher;

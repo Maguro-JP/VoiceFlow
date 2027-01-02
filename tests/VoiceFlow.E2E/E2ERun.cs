@@ -117,6 +117,7 @@ internal sealed class E2ERun(Options options)
     private IEnumerable<Scenario> Scenarios()
     {
         yield return new("native-edit", true, session => new OwnControlScenarios(session).NativeEdit());
+        yield return new("native-edit-limit", true, session => new OwnControlScenarios(session).NativeEditWithLengthLimit());
         yield return new("winforms-textbox", true, session => new OwnControlScenarios(session).WinFormsTextBox());
         yield return new("wpf-textbox", true, session => new OwnControlScenarios(session).WpfTextBox());
         yield return new("wpf-textbox-image-clipboard", true,
@@ -135,6 +136,8 @@ internal sealed class E2ERun(Options options)
         yield return new("second-instance", true,
             session => new LifecycleScenarios(session).SecondInstance(), Dictates: false);
         yield return new("exit", true, session => new LifecycleScenarios(session).Exit(), Dictates: false);
+        yield return new("log-privacy", true,
+            session => new LogScenarios(session, _output).NothingPrivateIsLogged(), Dictates: false);
     }
 
     private ExternalAppScenarios ExternalApps(Session session) => _externalApps ??= new ExternalAppScenarios(session);
@@ -209,7 +212,12 @@ internal sealed class E2ERun(Options options)
             return;
         }
 
-        Record(scenario.Id, scenario.Required, () => (true, scenario.Run(session)));
+        Record(scenario.Id, scenario.Required, () =>
+        {
+            if (scenario.Dictates)
+                session.Dictation.FinishEarlierDictation();
+            return (true, scenario.Run(session));
+        });
     }
 
     /// <summary>

@@ -36,6 +36,8 @@ Use a machine nobody is working on, such as a CI runner or a virtual machine. Cl
 
 The exit code is 0 when every required scenario passed, 1 when one did not, and 2 when the arguments are unusable.
 
+If Windows says that running scripts is disabled, first run `Set-ExecutionPolicy -Scope Process RemoteSigned`. It applies to that window only.
+
 ## How it works
 
 The driver never looks inside the app. It talks to it through the keyboard and follows it through the event log that the app writes when `VOICEFLOW_DEV_EVENT_LOG` is set. That log holds event names and a few fields, never the recognized text.
@@ -68,18 +70,20 @@ Every wait has a time limit. When it runs out, the failure message lists the eve
 |---|---|---|
 | `startup` | | The app reports `app-ready` with a registered shortcut, the Whisper engine and the model |
 | `native-edit` | Win32 `EDIT` holding "AB", caret between the letters | Text is inserted at the caret without any use of the clipboard |
+| `native-edit-limit` | The same `EDIT`, limited to 10 characters | Nothing is inserted, because the text would be cut off; copied |
 | `winforms-textbox` | Windows Forms `TextBox` | Same |
 | `wpf-textbox` | WPF `TextBox` | Text is pasted at the caret; the earlier clipboard text is back afterwards |
 | `wpf-textbox-image-clipboard` | WPF `TextBox`, a picture on the clipboard | Same; the clipboard still offers a picture afterwards |
 | `wpf-password` | WPF `PasswordBox` | Refused as protected; the box stays empty; the transcript is copied instead |
-| `winforms-password` | Windows Forms password box | Refused; the box stays empty; copied |
-| `wpf-readonly` | Read-only WPF `TextBox` | Refused; the text is unchanged; copied |
+| `winforms-password` | Windows Forms password box | Refused as protected; the box stays empty; copied |
+| `wpf-readonly` | Read-only WPF `TextBox` | Refused as read-only; the text is unchanged; copied |
 | `focus-moved` | Focus moves to another box while the app transcribes | Neither box changes; copied |
-| `notepad` | Notepad | The text area contains the expected phrase |
-| `edge-textarea` | `<textarea>` in Microsoft Edge | Text arrives; the password field of the page stays empty |
+| `notepad` | Notepad | The text area contains the expected phrase; the earlier clipboard text is there afterwards |
+| `edge-textarea` | `<textarea>` in Microsoft Edge | The complete text arrives; the password field of the page stays empty; the earlier clipboard text is back |
 | `edge-password` | `<input type=password>` in Microsoft Edge | Refused as protected; the field stays empty; copied |
 | `second-instance` | Starting `VoiceFlow.exe` again | The new process exits with code 0; one VoiceFlow process remains |
 | `exit` | `VoiceFlow.exe --exit` | Both processes exit with code 0 |
+| `log-privacy` | The app's `events.log` and `error.log` | Neither holds the expected phrase, a title of the driver's windows or the driver's clipboard text |
 
 Notepad and Edge are not part of the driver, so their scenarios fail the run only with `--external required`. An application that is not installed is reported as "not installed", never as a pass.
 
@@ -108,7 +112,7 @@ A picture that could not be taken is listed in the report and does not fail the 
 | `OutputFolder.cs` | The files in the `--out` folder |
 | `Dictation.cs` | One dictation: press, listen, press, wait for `idle` |
 | `EventLog.cs` | Reader for the app's event log |
-| `Scenarios/` | The expectations for the driver's own controls, other applications, and start and exit |
+| `Scenarios/` | The expectations for the driver's own controls, other applications, start and exit, and the log files |
 | `Targets/` | The driver's own windows: Win32, Windows Forms and WPF, all on one window thread |
 | `Foreground.cs`, `KeyboardInput.cs` | Bringing a window to the front, synthetic keys and clicks |
 | `ClipboardProbe.cs`, `ClipboardState.cs` | Known clipboard content before a dictation and what is there afterwards |

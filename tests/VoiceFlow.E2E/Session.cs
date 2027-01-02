@@ -36,5 +36,10 @@ internal sealed class Session
         Thread.Sleep(Pauses.BeforeListeningScreenshot);
         Screenshots.CaptureWindow(
             "overlay-listening.png", App.FindOverlay, TimeSpan.FromSeconds(2), settle: TimeSpan.Zero, raise: false);
+
+        // The overlay is the only thing a user sees of a dictation, so a collapsed one is a failure.
+        var frame = WindowFinder.FrameOf(App.FindOverlay());
+        if (frame.Width < 300 || frame.Height < 100)
+            throw new ScenarioFailure($"The recording overlay is only {frame.Width} x {frame.Height} pixels large.");
     }
 }
