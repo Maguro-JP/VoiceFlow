@@ -1,89 +1,151 @@
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
+using System.Windows.Threading;
 
 namespace VoiceFlow.WindowsHost;
 
 /// <summary>
-/// Compact, non-activating recording surface. It must not take keyboard focus
-/// away from the user's original input control.
+/// Compact surface that accompanies a dictation from listening to its result. It never takes the keyboard
+/// focus away from the user's input control, and it is where failures are shown, because a dialog would.
+/// Every Show method replaces the complete state, so nothing of an earlier dictation can remain visible.
 /// </summary>
 public partial class RecordingOverlayWindow : Window
 {
     private const int GwlExStyle = -20;
     private const int WsExNoActivate = 0x08000000;
+    private static readonly TimeSpan PointerLeaveGrace = TimeSpan.FromSeconds(1);
+
+    private readonly DispatcherTimer _autoHide = new();
+    private Action? _action;
 
     public event EventHandler? StopRequested;
     public event EventHandler? CancelRequested;
-    public event EventHandler? PasteRequested;
     public event EventHandler? CopyRequested;
-    public event EventHandler? CloseRequested;
 
     public RecordingOverlayWindow()
     {
         InitializeComponent();
-        Loaded += (_, _) => PositionOnScreen();
         SourceInitialized += (_, _) => ApplyNoActivateStyle();
+        // The window grows upwards with its text, so that the buttons never end up behind the taskbar.
+        SizeChanged += (_, _) => PositionOnScreen();
+        IsVisibleChanged += (_, _) =>
+        {
+            if (IsVisible)
+                PositionOnScreen();
+        };
+        _autoHide.Tick += (_, _) => HideUnlessInUse();
     }
 
-    public void SetTargetDescription(string description)
+    public void ShowListening(string target)
     {
-        TargetText.Text = description;
+        ShowState("聞き取り中", null, target, "話してください…", StopButton, CancelButton);
+        LevelBar.Value = 0;
+        LevelBar.Visibility = Visibility.Visible;
     }
 
-    public void SetListening(string transcript = "")
+    public void ShowProcessing(string? notice, string progress)
     {
-        StateText.Text = "聞き取り中";
-        TranscriptText.Text = string.IsNullOrWhiteSpace(transcript) ? "話してください…" : transcript;
-        StopButton.IsEnabled = true;
+        ShowState("音声を解析中…", notice, null, progress, CancelButton);
         CancelButton.IsEnabled = true;
-        StopButton.Visibility = Visibility.Visible;
-        CancelButton.Visibility = Visibility.Visible;
-        PasteButton.Visibility = Visibility.Collapsed;
-        CopyButton.Visibility = Visibility.Collapsed;
-        CloseButton.Visibility = Visibility.Collapsed;
     }
 
-    public void SetProcessing(string transcript)
+    /// <summary>A state without buttons, for the moments in which nothing can be chosen.</summary>
+    public void ShowBusy(string state, string transcript) => ShowState(state, null, null, transcript);
+
+    /// <summary>Shows the outcome of a dictation.</summary>
+    /// <param name="message">What happened.</param>
+    /// <param name="detail">Why, or null.</param>
+    /// <param name="transcript">The recognized text; empty when there is none, which also removes the copy button.</param>
+    /// <param name="hideAfter">When to hide the overlay, or null to keep it until the user closes it.</param>
+    public void ShowResult(string message, string? detail, string transcript, TimeSpan? hideAfter = null)
     {
-        StateText.Text = "音声を解析中…";
-        TranscriptText.Text = string.IsNullOrWhiteSpace(transcript) ? "認識結果を処理しています…" : transcript;
-        StopButton.IsEnabled = false;
-        CancelButton.IsEnabled = true; // Long recordings take time; let the user abort.
-        PasteButton.Visibility = Visibility.Collapsed;
-        CopyButton.Visibility = Visibility.Collapsed;
-        CloseButton.Visibility = Visibility.Collapsed;
+        if (transcript.Length > 0)
+            ShowState("結果", message, detail, transcript, CopyButton, CloseButton);
+        else
+            ShowState("結果", message, detail, null, CloseButton);
+
+        if (hideAfter is { } delay)
+        {
+            _autoHide.Interval = delay;
+            _autoHide.Start();
+        }
     }
 
-    public void SetCompleted(string transcript, bool canPaste, string targetMessage)
+    public void ShowError(string message, string? actionLabel = null, Action? action = null, string transcript = "")
     {
-        StateText.Text = "認識完了";
-        TranscriptText.Text = string.IsNullOrWhiteSpace(transcript) ? "音声を認識できませんでした。" : transcript;
-        TargetText.Text = targetMessage;
-        StopButton.Visibility = Visibility.Collapsed;
-        CancelButton.Visibility = Visibility.Collapsed;
-        PasteButton.Visibility = canPaste ? Visibility.Visible : Visibility.Collapsed;
-        CopyButton.Visibility = string.IsNullOrWhiteSpace(transcript) ? Visibility.Collapsed : Visibility.Visible;
-        CloseButton.Visibility = Visibility.Visible;
+        var buttons = new List<UIElement> { CloseButton };
+        if (transcript.Length > 0)
+            buttons.Add(CopyButton);
+        if (actionLabel is not null && action is not null)
+            buttons.Add(ActionButton);
+
+        ShowState("エラー", message, null, transcript.Length > 0 ? transcript : null, [.. buttons]);
+        ActionButton.Content = actionLabel;
+        _action = action;
     }
 
-    public void SetNotice(string message, bool disablePaste = false)
+    /// <summary>Replaces the line about the input target without touching the rest.</summary>
+    public void SetDetail(string detail) => SetOptionalText(DetailText, detail);
+
+    public void SetLevel(float level, bool nothingHeard)
     {
-        StateText.Text = "結果";
-        TargetText.Text = message;
-        if (disablePaste)
-            PasteButton.Visibility = Visibility.Collapsed;
+        // Speech is far below full scale; the square root makes normal speaking volume clearly visible.
+        LevelBar.Value = Math.Sqrt(Math.Clamp(level, 0f, 1f));
+        HintText.Visibility = nothingHeard ? Visibility.Visible : Visibility.Collapsed;
     }
 
     public void UpdateTranscript(string transcript)
     {
-        if (!Dispatcher.CheckAccess())
+        if (string.IsNullOrWhiteSpace(transcript))
+            return;
+
+        TranscriptText.Text = transcript;
+        TranscriptScroller.ScrollToEnd();
+    }
+
+    private void ShowState(
+        string state, string? message, string? detail, string? transcript, params UIElement[] buttons)
+    {
+        _autoHide.Stop();
+        _action = null;
+        StateText.Text = state;
+        SetOptionalText(MessageText, message);
+        SetOptionalText(DetailText, detail);
+        LevelBar.Visibility = Visibility.Collapsed;
+        HintText.Visibility = Visibility.Collapsed;
+        TranscriptText.Text = transcript ?? "";
+        TranscriptScroller.Visibility = transcript is null ? Visibility.Collapsed : Visibility.Visible;
+        TranscriptScroller.ScrollToTop();
+        foreach (var button in new UIElement[] { CancelButton, StopButton, ActionButton, CopyButton, CloseButton })
+            button.Visibility = buttons.Contains(button) ? Visibility.Visible : Visibility.Collapsed;
+
+        if (!IsVisible)
+            Show();
+    }
+
+    private static void SetOptionalText(System.Windows.Controls.TextBlock block, string? text)
+    {
+        block.Text = text ?? "";
+        block.Visibility = string.IsNullOrEmpty(text) ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private void HideUnlessInUse()
+    {
+        // While the pointer is on the overlay the user is reading it or about to press a button.
+        if (IsMouseOver)
         {
-            Dispatcher.BeginInvoke(new Action(() => UpdateTranscript(transcript)));
+            _autoHide.Interval = PointerLeaveGrace;
             return;
         }
 
-        TranscriptText.Text = string.IsNullOrWhiteSpace(transcript) ? "聞き取り中…" : transcript;
+        HideNow();
+    }
+
+    public void HideNow()
+    {
+        _autoHide.Stop();
+        Hide();
     }
 
     private void PositionOnScreen()
@@ -102,9 +164,9 @@ public partial class RecordingOverlayWindow : Window
 
     private void StopButton_Click(object sender, RoutedEventArgs e) => StopRequested?.Invoke(this, EventArgs.Empty);
     private void CancelButton_Click(object sender, RoutedEventArgs e) => CancelRequested?.Invoke(this, EventArgs.Empty);
-    private void PasteButton_Click(object sender, RoutedEventArgs e) => PasteRequested?.Invoke(this, EventArgs.Empty);
     private void CopyButton_Click(object sender, RoutedEventArgs e) => CopyRequested?.Invoke(this, EventArgs.Empty);
-    private void CloseButton_Click(object sender, RoutedEventArgs e) => CloseRequested?.Invoke(this, EventArgs.Empty);
+    private void CloseButton_Click(object sender, RoutedEventArgs e) => HideNow();
+    private void ActionButton_Click(object sender, RoutedEventArgs e) => _action?.Invoke();
 
     [DllImport("user32.dll", EntryPoint = "GetWindowLongW", SetLastError = true)]
     private static extern int GetWindowLong(IntPtr hWnd, int nIndex);

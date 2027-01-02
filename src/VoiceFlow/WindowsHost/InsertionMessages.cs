@@ -41,7 +41,7 @@ internal static class InsertionMessages
     internal static string ForBlockedTarget(InsertionBlockReason reason) => reason switch
     {
         InsertionBlockReason.Protected => "パスワード欄には挿入しません。",
-        InsertionBlockReason.Elevated => "管理者として実行中のアプリには挿入できません。コピーしてください。",
+        InsertionBlockReason.Elevated => "管理者として実行中のアプリには挿入できません。",
         InsertionBlockReason.ReadOnly => "読み取り専用の欄には挿入できません。",
         InsertionBlockReason.Disabled => "入力できない状態の欄には挿入できません。",
         InsertionBlockReason.NoFocusedElement => "入力欄が選ばれていません。",

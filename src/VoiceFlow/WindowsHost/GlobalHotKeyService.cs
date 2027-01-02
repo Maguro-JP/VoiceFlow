@@ -3,22 +3,36 @@ using System.Windows.Interop;
 
 namespace VoiceFlow.WindowsHost;
 
-/// <summary>Registers Ctrl+Shift+Space for system-wide VoiceFlow activation.</summary>
+/// <summary>
+/// Registers the system-wide shortcut that starts and stops a dictation. Windows gives a combination to one
+/// application only, so the first free one of a short list is used.
+/// </summary>
 internal sealed class GlobalHotKeyService : IDisposable
 {
     private const int HotKeyId = 0x5646;
     private const int WmHotKey = 0x0312;
+    private const uint ModAlt = 0x0001;
     private const uint ModControl = 0x0002;
     private const uint ModShift = 0x0004;
     private const uint ModNoRepeat = 0x4000;
     private const uint VkSpace = 0x20;
+    private const uint VkF9 = 0x78;
+
+    private static readonly (string Name, uint Modifiers, uint Key)[] Candidates =
+    [
+        (PreferredName, ModControl | ModShift, VkSpace),
+        ("Ctrl+Alt+Space", ModControl | ModAlt, VkSpace),
+        ("Ctrl+Shift+F9", ModControl | ModShift, VkF9)
+    ];
+
+    internal const string PreferredName = "Ctrl+Shift+Space";
 
     private readonly IntPtr _windowHandle;
     private readonly HwndSource _source;
     private readonly Action _activate;
-    private bool _registered;
 
-    public bool IsRegistered => _registered;
+    /// <summary>The combination in use, or null when other applications hold all of them.</summary>
+    public string? DisplayName { get; private set; }
 
     public GlobalHotKeyService(System.Windows.Window window, Action activate)
     {
@@ -27,7 +41,10 @@ internal sealed class GlobalHotKeyService : IDisposable
         _source = HwndSource.FromHwnd(_windowHandle)
             ?? throw new InvalidOperationException("Unable to access the VoiceFlow window message source.");
         _source.AddHook(WindowProc);
-        _registered = RegisterHotKey(_windowHandle, HotKeyId, ModControl | ModShift | ModNoRepeat, VkSpace);
+        DisplayName = Candidates
+            .FirstOrDefault(candidate =>
+                RegisterHotKey(_windowHandle, HotKeyId, candidate.Modifiers | ModNoRepeat, candidate.Key))
+            .Name;
     }
 
     private IntPtr WindowProc(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
@@ -44,10 +61,10 @@ internal sealed class GlobalHotKeyService : IDisposable
     public void Dispose()
     {
         _source.RemoveHook(WindowProc);
-        if (_registered)
+        if (DisplayName is not null)
         {
             UnregisterHotKey(_windowHandle, HotKeyId);
-            _registered = false;
+            DisplayName = null;
         }
     }
 

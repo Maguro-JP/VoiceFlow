@@ -1,3 +1,7 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Net.Http;
+using System.Net.Sockets;
 using System.Windows;
 using VoiceFlow.Recognition;
 
@@ -26,14 +30,14 @@ public partial class SettingsWindow : Window
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            ModelStatusText.Text = $"モデルの状態を確認できません: {ex.Message}";
+            ModelStatusText.Text = $"モデルのファイルを読み取れません。ほかのアプリが使用していないか確認してください: {ex.Message}";
             DownloadButton.IsEnabled = true;
             return;
         }
 
         ModelStatusText.Text = installed
-            ? "インストール済み · SHA-256検証済み。対応するWhisper CPUランタイムが利用可能な場合、次回の音声入力から自動選択されます。"
-            : "未インストール。ダウンロード後にSHA-256を検証してから利用可能になります。";
+            ? "インストール済みです（改ざんや破損がないことを SHA-256 で確認済み）。次の音声入力から使います。"
+            : "未インストールです。ダウンロードすると、内容を SHA-256 で確認してから使えるようになります。";
         DownloadButton.IsEnabled = !installed && _downloadCancellation is null;
         if (installed)
             ProgressText.Text = "モデルは正常にインストールされています。";
@@ -52,22 +56,23 @@ public partial class SettingsWindow : Window
         var progress = new Progress<WhisperModelDownloadProgress>(value =>
         {
             DownloadProgress.Value = value.Percentage;
-            ProgressText.Text = $"{value.Percentage:0.0}%  ({value.BytesReceived:N0} / {value.TotalBytes:N0} bytes)";
+            ProgressText.Text = $"{value.Percentage:0.0}%（{value.BytesReceived / 1_000_000:N0} / {value.TotalBytes / 1_000_000:N0} MB）";
         });
 
         try
         {
             await _modelManager.DownloadSmallModelAsync(progress, _downloadCancellation.Token);
-            ProgressText.Text = "ダウンロードとSHA-256検証が完了しました。次回の音声入力から利用できます。";
+            ProgressText.Text = "ダウンロードと確認が完了しました。次の音声入力から使えます。";
             DownloadProgress.Value = 100;
         }
         catch (OperationCanceledException)
         {
-            ProgressText.Text = "ダウンロードをキャンセルしました。取得済みデータは次回再開できます。";
+            ProgressText.Text = "ダウンロードをキャンセルしました。次に押したときは続きから始めます。";
         }
         catch (Exception ex)
         {
-            ProgressText.Text = $"ダウンロードに失敗しました: {ex.Message}";
+            ErrorLog.Write(ex);
+            ProgressText.Text = DescribeDownloadFailure(ex);
         }
         finally
         {
@@ -78,6 +83,32 @@ public partial class SettingsWindow : Window
                 _ = Dispatcher.BeginInvoke(new Action(Close));
             else
                 await RefreshModelStatusAsync();
+        }
+    }
+
+    /// <summary>Says in the user's words why the model could not be fetched, and what to try.</summary>
+    private static string DescribeDownloadFailure(Exception exception) => exception switch
+    {
+        // A connection that breaks off during the transfer arrives as an IOException of its own kind.
+        HttpRequestException or HttpIOException or IOException { InnerException: SocketException } =>
+            "ダウンロードできませんでした。インターネット接続を確認して、もう一度お試しください。途中まで取得した分は残っています。",
+        InvalidDataException =>
+            "取得したファイルが不完全か、正しいファイルと一致しませんでした。もう一度「モデルをダウンロード」を押してください。",
+        IOException or UnauthorizedAccessException =>
+            $"ファイルを保存できませんでした。ディスクの空き容量（約500MB）と保存先を確認してください: {exception.Message}",
+        _ => $"ダウンロードに失敗しました。もう一度お試しください: {exception.Message}"
+    };
+
+    private void RuntimeButton_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo(UserError.RuntimeDownloadUri) { UseShellExecute = true })?.Dispose();
+        }
+        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException)
+        {
+            ErrorLog.Write(ex);
+            ProgressText.Text = $"開けませんでした。ブラウザーで次を開いてください: {UserError.RuntimeDownloadUri}";
         }
     }
 

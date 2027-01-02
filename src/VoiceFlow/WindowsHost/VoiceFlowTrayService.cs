@@ -14,14 +14,16 @@ internal sealed class VoiceFlowTrayService : IDisposable
 
     public event EventHandler? ExitRequested;
 
-    public VoiceFlowTrayService(MainWindow window, bool hotKeyRegistered)
+    /// <param name="window">The window the menu acts on.</param>
+    /// <param name="shortcutName">The global shortcut in use, or null when there is none.</param>
+    public VoiceFlowTrayService(MainWindow window, string? shortcutName)
     {
         _window = window;
         _menu = new Forms.ContextMenuStrip();
-        _menu.Items.Add("VoiceFlowを開く", null, (_, _) => ShowWindow());
-        _menu.Items.Add("設定", null, (_, _) => ShowSettings());
+        _menu.Items.Add("VoiceFlowを開く", null, (_, _) => window.ShowAndActivate());
+        _menu.Items.Add("設定", null, (_, _) => window.OpenSettings());
         _menu.Items.Add(
-            hotKeyRegistered ? "音声入力を開始 / 停止  Ctrl+Shift+Space" : "音声入力を開始 / 停止",
+            shortcutName is null ? "音声入力を開始 / 停止" : $"音声入力を開始 / 停止  {shortcutName}",
             null,
             (_, _) => ToggleRecognition());
         _menu.Items.Add(new Forms.ToolStripSeparator());
@@ -31,11 +33,11 @@ internal sealed class VoiceFlowTrayService : IDisposable
         _icon = new Forms.NotifyIcon
         {
             Icon = _trayIcon,
-            Text = hotKeyRegistered ? "VoiceFlow - Ctrl+Shift+Space" : "VoiceFlow - ショートカット未登録",
+            Text = shortcutName is null ? "VoiceFlow - ショートカット未登録" : $"VoiceFlow - {shortcutName}",
             ContextMenuStrip = _menu,
             Visible = true
         };
-        _icon.DoubleClick += (_, _) => ShowWindow();
+        _icon.DoubleClick += (_, _) => window.ShowAndActivate();
     }
 
     private static Drawing.Icon CreateVoiceFlowIcon()
@@ -94,30 +96,14 @@ internal sealed class VoiceFlowTrayService : IDisposable
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool DestroyIcon(IntPtr handle);
 
-    private void ShowWindow()
-    {
-        if (!_window.Dispatcher.CheckAccess())
-        {
-            _window.Dispatcher.BeginInvoke(new Action(ShowWindow));
-            return;
-        }
+    /// <summary>Shows a notification that needs no answer. Windows may suppress it, so nothing may depend on it.</summary>
+    public void Notify(string title, string message) =>
+        _icon.ShowBalloonTip(5000, title, message, Forms.ToolTipIcon.Info);
 
-        if (!_window.IsVisible)
-            _window.Show();
-        if (_window.WindowState == System.Windows.WindowState.Minimized)
-            _window.WindowState = System.Windows.WindowState.Normal;
-        _window.Activate();
-    }
-
+    // Queued instead of called directly, so that the menu has closed before the focused control is looked up.
     private void ToggleRecognition() =>
-        _window.Dispatcher.BeginInvoke(new Action(async () => await _window.ToggleRecognitionAsync()));
-
-    private void ShowSettings() =>
-        _window.Dispatcher.BeginInvoke(new Action(() =>
-        {
-            var settings = new SettingsWindow { Owner = _window };
-            settings.ShowDialog();
-        }));
+        _window.Dispatcher.BeginInvoke(
+            new Action(async () => await _window.ToggleRecognitionAsync(DictationSource.Tray)));
 
     public void Dispose()
     {
