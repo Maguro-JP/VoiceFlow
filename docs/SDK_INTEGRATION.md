@@ -152,5 +152,5 @@ The sample is an integration reference, not proof of successful runtime behavior
 ## Verification status
 
 - The protocol, the pipe server and the client are covered by automated tests that run on any operating system (run on Linux): polling and cancelling during a long transcription, a stop that outlasts the ordinary timeout, clients that disconnect, release of the microphone when the client process exits, and the refusal message for a second session.
-- On Windows, the workflow is designed to check only that the running app answers a ping over the pipe. That step passed for the revision before the current insertion, recognition and lifecycle code, and has not yet run on Windows for the current code.
+- On Windows, the workflow checks only that the running app answers a ping over the pipe. That step passed for commit 1584d41.
 - A complete SDK session against the Windows host with a real microphone, and the sample application, are not verified.

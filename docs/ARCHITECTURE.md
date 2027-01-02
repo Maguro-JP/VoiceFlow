@@ -299,8 +299,8 @@ Three kinds of evidence exist, and they are not interchangeable:
 | Evidence | What it covers | State |
 |---|---|---|
 | Automated tests on any operating system (`tests/VoiceFlow.Core.Tests`) | Insertion decisions, paste text clean-up, clipboard backup rules, speech detection, recorder rules, the WAV recorder, the recognition service, the pipe server, the model download, and Whisper with synthetic speech when a model is configured | Run on Linux |
-| Windows workflow with the end-to-end check | Build and tests on Windows, start and exit, packaging, insertion into real controls, clipboard restore, refusal of password and read-only fields, second instance and `--exit` | Not yet run on Windows for the current code. The build, test, start and exit steps passed for the revision before the insertion, recognition and lifecycle changes |
-| A real PC | A real microphone, device loss and the 10-minute limit with real hardware, Windows 11 Notepad and other everyday applications, a PC without the Visual C++ runtime, elevated applications, Electron applications, Word, accuracy with human voices | Not verified |
+| Windows workflow with the end-to-end check | Build and tests on Windows, start and exit, packaging, insertion into real controls, clipboard restore, refusal of password and read-only fields, second instance and `--exit` | Passed in [run 53259861660](https://github.com/Maguro-JP/VoiceFlow/actions/runs/53259861660) for commit 1584d41 (Windows Server 2025) |
+| A real PC | A real microphone, device loss and the 10-minute limit with real hardware, Windows 11 Notepad and other everyday applications, a PC without the Visual C++ runtime, elevated applications, Electron applications, Word, Windows Speech recognition, accuracy with human voices | Not verified |
 
 A Linux build proves only that the code compiles.
 

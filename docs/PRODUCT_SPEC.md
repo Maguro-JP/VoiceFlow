@@ -308,11 +308,11 @@ No feature may be marked runtime-verified without test evidence from a supported
 
 ### How the matrix is covered today
 
-Three kinds of evidence are kept apart: automated tests that run on any operating system (run on Linux), the Windows workflow with its end-to-end check on GitHub Actions, and checks that need a real PC. The end-to-end check has not yet run on Windows; its column states what it is designed to check.
+Three kinds of evidence are kept apart: automated tests that run on any operating system (run on Linux), the Windows workflow with its end-to-end check on GitHub Actions, and checks that need a real PC. The end-to-end check passed in [run 53259861660](https://github.com/Maguro-JP/VoiceFlow/actions/runs/53259861660) for commit 1584d41 (Windows Server 2025, classic Notepad).
 
-| External-input item | Automated tests (Linux) | Windows end-to-end scenario (not yet run on Windows) | Not covered |
+| External-input item | Automated tests (Linux) | Windows end-to-end scenario (passed) | Not covered |
 |---|---|---|---|
-| Notepad / standard Win32 edit control | Decision for every standard edit class, including superclassed controls | `native-edit`, `winforms-textbox` (required); `notepad` (reported only) | Windows 11 Notepad on a real PC |
+| Notepad / standard Win32 edit control | Decision for every standard edit class, including superclassed controls | `native-edit`, `native-edit-limit`, `winforms-textbox` (required); `notepad` (reported only) | Windows 11 Notepad on a real PC |
 | Modern Windows text control | Decision for a windowless text field with a writable value | `wpf-textbox` | WinUI and UWP controls |
 | Chromium browser text input and contenteditable | Same decision; a document surface is refused | `edge-textarea`, `edge-password` (reported only) | Other browsers; contenteditable is not verified and ends in a copy unless it is reported as a writable text field |
 | Discord or another Electron application | None | None | Not verified |
@@ -387,11 +387,11 @@ Packaging and checks:
 
 These tests say nothing about behaviour that needs Windows to run.
 
-### Designed to be checked by the Windows workflow (not yet run on Windows)
+### Checked by the Windows workflow (passed for commit 1584d41)
 
-- Build and automated tests on Windows; start of the built app, a ping over the pipe, and a clean exit. These steps passed for the revision before the insertion, recognition and lifecycle changes; they have not yet run for the current code.
+- Build and automated tests on Windows; start of the built app, a ping over the pipe, and a clean exit.
 - Packaging: required files present, notices complete, zip and SHA-256 produced.
-- End-to-end check against the packaged app: startup with a registered shortcut; insertion at the caret into a Win32 edit control and a Windows Forms text box without any use of the clipboard; paste into a WPF text box with the earlier clipboard text or picture restored; refusal of WPF and Windows Forms password boxes and of a read-only box, with the transcript copied instead; no insertion when the focus moves during transcription; second instance; `--exit`.
+- End-to-end check against the packaged app: startup with a registered shortcut; insertion at the caret into a Win32 edit control and a Windows Forms text box without any use of the clipboard; a copy instead of a cut-off text when the control has a length limit; paste into a WPF text box with the earlier clipboard text or picture restored; refusal of WPF and Windows Forms password boxes and of a read-only box, with the transcript copied instead; no insertion when the focus moves during transcription; second instance; `--exit`; no private text in the log files.
 - Reported only, not required to pass: Notepad, and a text area and a password field in Microsoft Edge.
 
 ### Not implemented
@@ -428,7 +428,7 @@ These tests say nothing about behaviour that needs Windows to run.
 
 ## 12. Delivery priorities
 
-1. Run the Windows workflow with the end-to-end check on the current code and fix what it finds; keep the Windows build reproducible.
+1. Keep the Windows workflow with the end-to-end check passing for every change; keep the Windows build reproducible.
 2. Verify on a real PC what the runner cannot show: a real microphone, device loss, the 10-minute limit, a PC without the Visual C++ runtime, Windows 11 Notepad, a browser, and an elevated application.
 3. Expand safe insertion to further control types (documents, Electron, custom controls) only when target identity, caret/selection semantics, and clipboard behavior can be proven; otherwise retain the copy fallback.
 4. Verify UI Automation capture/revalidation and the global workflow against the Windows application test matrix.

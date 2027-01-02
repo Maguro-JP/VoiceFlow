@@ -4,7 +4,17 @@
 
 ## 画面
 
-<!-- screenshots: added after the Windows check produces them -->
+| メイン画面 | 設定 |
+|---|---|
+| ![メイン画面。中央に丸いマイクボタンがあり、その下に使えるショートカットと認識結果の欄が並ぶ](docs/images/main-window.png) | ![設定画面。音声モデルをダウンロードするボタンと、必要な環境の説明がある](docs/images/settings.png) |
+
+録音中と、文章をコピーしたときは、画面の右下に小さなウィンドウ（オーバーレイ）が出ます。
+
+| 録音中 | 読み取り専用の欄だったため、コピーに切り替えたとき |
+|---|---|
+| ![録音中のオーバーレイ。入力先のアプリの名前、音量の目安、キャンセルと停止のボタンがある](docs/images/overlay-listening.png) | ![結果のオーバーレイ。コピーしたことと理由、認識した文章が表示されている](docs/images/overlay-result.png) |
+
+画像は、GitHub の Windows 環境での自動確認で撮ったものです。文章は合成音声を認識した結果です。
 
 ## 主な機能
 
@@ -95,7 +105,7 @@
 
 Windows Forms と WPF は、Windows 用のアプリの画面を作るための部品の種類です。どの種類の入力欄かは、VoiceFlow が自動で見分けます。
 
-この表は、VoiceFlow の作りから決まる動きです。メモ帳やブラウザーなど、個々のアプリで実際にこのとおりになるかどうかは、Windows ではまだ確かめていません（「確認状況」を参照）。
+この表は、VoiceFlow の作りから決まる動きです。メモ帳やブラウザーなど、個々のアプリで実際にこのとおりになるかは、別に確かめる必要があります。Windows Server 2025 に入っている従来のメモ帳と Microsoft Edge では、このとおりに動くことを確かめました。Windows 11 のメモ帳やほかのアプリは未確認です（「確認状況」を参照）。
 
 貼り付けを送った場合、相手のアプリが実際に貼り付けたかどうかは VoiceFlow からは分かりません。そのため表示は「貼り付けを送信しました。」となり、コピーのボタンも残ります。
 
@@ -282,7 +292,7 @@ dotnet run --project src/VoiceFlow   # Windows のみ
 | End-to-end check on Windows | 作った zip の中身を起動し、ショートカットを押して、実際の入力欄に文章が入ること、パスワード欄と読み取り専用の欄には入らないこと、クリップボードの内容が戻ること、二重起動と `--exit` が働くこと |
 | Upload the end-to-end results、Upload the package | 確認の結果（表、イベントログ、画面の画像）と zip を、実行結果に7日間保存すること。途中のステップが失敗した場合も保存します |
 
-現在の版は、Windows ではまだ実行していません。状況は「確認状況」の節にまとめています。
+結果は「確認状況」の節にまとめています。
 
 ### Windows での確認用プログラムを手元で動かす
 
@@ -319,6 +329,8 @@ dotnet run --project src/VoiceFlow   # Windows のみ
 
 確認の方法は3つに分けています。どの OS でも動く自動テスト（Linux で実行）、GitHub の Windows 環境で動く確認（Windows ワークフロー）、実際のパソコンでしか確かめられないものです。Linux でのビルドやテストの成功は、Windows での動作の確認には数えません。
 
+Windows での結果は、2027-01-02（JST）の[この実行](https://github.com/Maguro-JP/VoiceFlow/actions/runs/53259861660)（コミット 1584d41、Windows Server 2025）のものです。
+
 | 項目 | 確認の方法 | 状況 |
 |---|---|---|
 | すべてのプロジェクトのビルド | `dotnet build VoiceFlow.sln` | Linux で確認しています。これが示すのはコンパイルできることだけです |
@@ -329,15 +341,17 @@ dotnet run --project src/VoiceFlow   # Windows のみ
 | Whisper による日本語の認識 | 合成音声を使う自動テスト | Linux で確認しています。人の声と実際のマイクでの精度は未確認です |
 | SDK との通信（開始、途中結果、停止、キャンセル、利用側のアプリが終了したときの解放） | 自動テスト | Linux で確認しています |
 | 音声モデルのダウンロードの再開と検査 | 自動テスト（模擬のサーバー） | Linux で確認しています。実際の回線の中断では未確認です |
-| Windows でのビルド、テスト、起動と終了 | Windows ワークフロー | 現在の版は、Windows ではまだ実行していません。挿入、認識、起動と終了の仕組みが現在の形になる1つ前の版では成功しています |
-| 配布用の zip の作成 | Windows ワークフローの Package | Windows ではまだ実行していません |
-| 標準の入力欄への挿入（Win32 の入力欄、Windows Forms のテキストボックス） | Windows での確認用プログラム（`native-edit`、`winforms-textbox`） | Windows ではまだ実行していません |
-| WPF のテキストボックスへの貼り付けと、クリップボードの復元（文字、画像） | 同（`wpf-textbox`、`wpf-textbox-image-clipboard`） | Windows ではまだ実行していません |
-| パスワード欄と読み取り専用の欄を断ること、入力先が変わったときに入れないこと | 同（`wpf-password`、`winforms-password`、`wpf-readonly`、`focus-moved`） | Windows ではまだ実行していません |
-| 二重起動の防止と `VoiceFlow.exe --exit` | 同（`second-instance`、`exit`） | Windows ではまだ実行していません |
-| メモ帳と Microsoft Edge への挿入 | 同（`notepad`、`edge-textarea`、`edge-password`）。結果を報告するだけで、失敗しても全体は失敗にしません | Windows ではまだ実行していません |
+| Windows でのビルド、テスト、起動と終了 | Windows ワークフロー | GitHub の Windows 環境で成功しています |
+| 配布用の zip の作成 | Windows ワークフローの Package | GitHub の Windows 環境で成功しています |
+| 標準の入力欄への挿入（Win32 の入力欄、Windows Forms のテキストボックス） | Windows での確認用プログラム（`native-edit`、`native-edit-limit`、`winforms-textbox`） | GitHub の Windows 環境で成功しています |
+| WPF のテキストボックスへの貼り付けと、クリップボードの復元（文字、画像） | 同（`wpf-textbox`、`wpf-textbox-image-clipboard`） | GitHub の Windows 環境で成功しています |
+| パスワード欄と読み取り専用の欄を断ること、入力先が変わったときに入れないこと | 同（`wpf-password`、`winforms-password`、`wpf-readonly`、`focus-moved`） | GitHub の Windows 環境で成功しています |
+| 二重起動の防止と `VoiceFlow.exe --exit` | 同（`second-instance`、`exit`） | GitHub の Windows 環境で成功しています |
+| ログのファイルに、認識した文章、ウィンドウのタイトル、クリップボードの内容が残らないこと | 同（`log-privacy`） | GitHub の Windows 環境で成功しています |
+| メモ帳と Microsoft Edge への挿入 | 同（`notepad`、`edge-textarea`、`edge-password`）。結果を報告するだけで、失敗しても全体は失敗にしません | GitHub の Windows 環境で成功しています。メモ帳は Windows Server 2025 に入っている従来のものです |
 | 実際のマイクでの録音、マイクの切断、10分での自動停止 | 実際のパソコンが必要です | 未確認です |
 | Windows 11 のメモ帳など、ふだん使うアプリでの利用 | 実際のパソコンが必要です | 未確認です |
+| Windows 音声認識での録音と認識（音声モデルを入れていないとき） | 日本語の音声認識が入った実際のパソコンが必要です | 未確認です |
 | Visual C++ のランタイムが入っていないパソコンでの案内 | 実際のパソコンが必要です（GitHub の Windows 環境には入っているため、自動では確かめられません） | 未確認です |
 | 管理者として実行中のアプリを断ること | 判断は自動テスト。実際のアプリでは実際のパソコンが必要です | 判断は Linux で確認しています。実際のアプリでは未確認です |
 | Electron で作られたアプリ（チャットのアプリなど）、Word | 実際のパソコンが必要です | 未確認です |
