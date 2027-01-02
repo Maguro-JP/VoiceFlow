@@ -1,92 +1,341 @@
 # VoiceFlow
 
-VoiceFlow is a local-first, Windows-first voice input platform. It is designed to work across supported desktop applications and to provide a reusable speech interface for first-party and third-party applications through an SDK. Android and iOS are planned as separate native clients.
+話した言葉をパソコンの中だけで文字にして、いま使っている入力欄に入れる、Windows 用の音声入力アプリです。
 
-## Start here
+## 画面
 
-- **[Product & Technical Design](docs/PRODUCT_SPEC.md)** — product requirements, user flows, platform constraints, architecture, security, verification gates, implementation status, and priorities. This is the source of truth.
-- [Architecture](docs/ARCHITECTURE.md) — technical component boundaries and data flow.
-- [SDK Integration](docs/SDK_INTEGRATION.md) — how applications integrate with the host.
-- [Roadmap](docs/ROADMAP.md) — staged delivery and exit criteria.
+<!-- screenshots: added after the Windows check produces them -->
 
-## Product principles
+## 主な機能
 
-- **Global mode:** invoke VoiceFlow from another application, capture and revalidate the original editable target, then insert only when safe.
-- **Embedded mode:** applications use the SDK, receive transcript data, and decide where it belongs. No global keyboard injection is required.
-- **Local-first:** audio stays local by default. No telemetry or automatic model downloads.
-- **Fail closed:** never insert into password/protected fields, uncertain targets, or unsupported security boundaries.
-- **Honest compatibility:** Windows does not expose one universal API for adding a native item to every third-party text-field context menu. Context-menu integration is per application and must be verified individually.
+- どのアプリを使っていても、ショートカット1つで録音を始められます。もう一度押すと、話した内容を文字にします。
+- 音声の認識は、このパソコンの中だけで行います。認識には Whisper（音声を文字にするための、公開されている認識モデル）を使います。
+- 認識した文章は、安全に入れられると確認できた入力欄にだけ自動で入れます。確認できないときは入れずに、文章を自動でコピーします。
+- パスワード欄、読み取り専用の欄、管理者として実行中のアプリには入れません。
+- 貼り付けのためにクリップボード（コピーした内容を一時的に覚えておく Windows の機能）を使うときは、元の内容を控えておき、あとで戻します。
+- 声の入っていない録音（無音や雑音だけの録音）は文字にしません。
+- 他のアプリから音声認識を呼び出すための SDK（.NET 用の部品）があります。
 
-## Repository layout
+## 動作環境
 
-- `src/VoiceFlow` — Windows WPF host: UI, microphone, tray, shortcut and text insertion.
-- `src/VoiceFlow.Core` — platform-neutral sessions, Whisper transcription, model download and SDK server.
-- `src/VoiceFlow.SDK` — .NET SDK and versioned local IPC contract.
-- `samples/VoiceFlow.SDK.Sample` — runnable console example for embedded SDK start/poll/stop/cancel flow.
-- `tests/VoiceFlow.Core.Tests` — automated tests.
-- `docs/PRODUCT_SPEC.md` — consolidated product and technical specification.
-- `docs/ARCHITECTURE.md` — implementation architecture.
-- `docs/SDK_INTEGRATION.md` — application integration guide.
-- `docs/ROADMAP.md` — delivery phases and verification gates.
+| 項目 | 内容 |
+|---|---|
+| OS（Whisper で認識する場合） | 64 ビット版の Windows 11、または Windows Server 2022 以降 |
+| OS（それより前の Windows） | Whisper は使わず、Windows に入っている音声認識（Windows 音声認識）に切り替えます。日本語の音声認識が Windows に入っている必要があります。この組み合わせでの動作は確認していません |
+| CPU | x64（Intel または AMD の 64 ビット CPU）。Whisper を使うには、AVX2（計算を速くするために CPU が備えている機能の1つ）に対応している必要があります。AVX と FMA という機能も合わせて確認します。対応していない場合は Windows 音声認識に切り替えます |
+| 追加で必要なもの | Microsoft Visual C++ 再頒布可能パッケージ (x64)。Microsoft が配布している、アプリを動かすための部品です。入っていない場合は https://aka.ms/vc14/vc_redist.x64.exe から入手してインストールします。.NET（アプリを動かすための、もう1つの部品）は zip に含まれているので、別に入れる必要はありません |
+| ディスクの空き | 音声モデルに約 488 MB。アプリ本体は展開後で約 180 MB が目安です |
+| マイク | Windows の設定で「既定」になっている入力を使います。アプリの中でマイクを選ぶ機能はありません |
+| ネットワーク | 音声モデルをダウンロードするときだけ使います。取得元は huggingface.co です |
 
-## How dictation works
+配布している zip は x64 用だけです。
+
+## インストール
+
+公開されたリリースはまだありません。いま入手できるのは、GitHub の自動確認が作る zip です。
+
+1. zip を入手します。
+   - いま: GitHub の [Windows ワークフロー](https://github.com/Maguro-JP/VoiceFlow/actions/workflows/windows.yml)（プルリクエスト、つまり変更の提案ごとに動く自動確認）の実行結果を開き、「Artifacts」にある「VoiceFlow-win-x64」をダウンロードします。
+     - 確認がすべて成功した実行のものを使ってください。失敗した実行にも zip は保存されます。
+     - ダウンロードには GitHub へのサインインが必要です。保存されるのは実行から7日間です。
+     - ダウンロードされるのは、2つのファイル（「VoiceFlow-win-x64.zip」と「VoiceFlow-win-x64.zip.sha256」）をまとめた入れ物の zip です。入れ物にも「VoiceFlow-win-x64.zip」という同じ名前が付きます。まず入れ物を展開して、中の2つのファイルを取り出してください。以降の手順は、取り出したほうの「VoiceFlow-win-x64.zip」に対して行います。
+   - 今後: 「v」で始まるタグ（版を示す目印）が付けられると、同じ2つのファイルを添付したリリースの下書きが自動で作られます。持ち主が確かめて公開したあとは、[Releases](https://github.com/Maguro-JP/VoiceFlow/releases) から入手できます。この場合、入れ物の zip はありません。
+2. Microsoft Visual C++ 再頒布可能パッケージ (x64) が入っていない場合は、https://aka.ms/vc14/vc_redist.x64.exe から入手してインストールします。
+3. ダウンロードしたファイルが公開されているものと同じであることを確かめます。確認には SHA-256（ファイルの内容から計算される値）を使います。
+   1. 「VoiceFlow-win-x64.zip」と「VoiceFlow-win-x64.zip.sha256」を置いたフォルダーを開き、ファイルのない空いている場所を右クリックして「ターミナルで開く」を選びます。
+   2. 次の1行を入力して、Enter キーを押します。
+
+      ```powershell
+      Get-FileHash VoiceFlow-win-x64.zip
+      ```
+
+   3. 表示された「Hash」の値を、「VoiceFlow-win-x64.zip.sha256」の中の値と比べます。このファイルはメモ帳で開けます。大文字と小文字の違いは気にしなくてかまいません。値が違う場合は使わず、ダウンロードし直してください。
+4. 「VoiceFlow-win-x64.zip」を右クリックして、「すべて展開」を選びます。展開すると「VoiceFlow」というフォルダーができます。zip を開いて中を見ているだけの状態では起動できないので、必ず展開してください。
+5. 「VoiceFlow」フォルダーの中の「VoiceFlow.exe」をダブルクリックして起動します。
+   - VoiceFlow にはまだ発行元の署名が付いていないため、初めて起動するときに「Windows によって PC が保護されました」という青い画面が出ることがあります（SmartScreen という、見慣れないアプリを起動する前に確認を求める Windows の機能です）。手順3で値が同じだと確かめてあれば、「詳細情報」を押し、続いて表示される「実行」を押します。
+6. 初回だけ、音声モデルをダウンロードします。VoiceFlow の画面で「設定」を開き、音声モデルをダウンロードします。大きさは約 488 MB で、ダウンロードは1回だけです。音声モデルは、このパソコンの中にだけ保存されます。音声モデルがまだ無いときは、VoiceFlow の画面にその旨が表示されます。
+
+同じ手順は、zip の中の「はじめにお読みください.txt」にも書いてあります。インストーラーはまだありません。
+
+## 使い方
+
+### 基本の流れ
+
+1. 文字を入れたい入力欄をクリックして、カーソルを置きます。
+2. Ctrl キーと Shift キーを押しながら Space キーを押して、話します（別の組み合わせになっている場合は、その組み合わせを押します。次の「ショートカット」を参照）。録音中は、画面の下のほうに小さなウィンドウ（オーバーレイ）が出て、聞き取り中であることを示します。
+3. 話し終えたら、もう一度同じキーを押します。オーバーレイの「停止して確定」でも止められます。
+4. 認識した文章は、安全に入れられる入力欄にはそのまま入ります。それ以外の場合は入れずに文章をコピーし、「コピーしました。Ctrl+V で貼り付けてください。」と理由を表示します。入れたい場所で Ctrl キーを押しながら V キーを押して貼り付けてください。
+
+認識する言語は日本語です。
+
+### ショートカット
+
+起動したときに、次の順に試して、最初に登録できた組み合わせを使います。ほかのアプリが同じ組み合わせを使っていると登録できないためです。
+
+1. Ctrl+Shift+Space
+2. Ctrl+Alt+Space
+3. Ctrl+Shift+F9
+
+実際に使える組み合わせは、VoiceFlow の画面と、通知領域（画面右下の、時計のそばのアイコンが並ぶ場所）にある VoiceFlow のアイコンのメニュー、アイコンにマウスを重ねたときの説明に表示されます。1番目以外になったとき、またはどれも登録できなかったときは、起動時に通知でも知らせます。組み合わせを自分で選ぶ機能はありません。
+
+### どこに入り、どこではコピーになるか
+
+止めたときに、録音を始めた時点でカーソルがあった入力欄を確かめ直し、次のように動きます。
+
+| 入力欄の種類 | 起きること | 挿入の方法 |
+|---|---|---|
+| Windows 標準の入力欄（多くのダイアログの入力欄、Windows Forms のテキストボックス、メモ帳など） | カーソルの位置に入ります。選択している文字があれば置き換えます | 入力欄に「選択範囲の置き換え」を直接依頼します。クリップボードは使いません。「元に戻す」で取り消せる形で依頼します |
+| 自分のウィンドウを持たない入力欄のうち、文字の入力欄で、書き込めると確認できたもの（ブラウザーのテキスト欄、WPF のテキストボックスなど） | 貼り付けを1回送ります。改行は空白に置き換えます | 文章を一時的にクリップボードに置き、Ctrl+V を1回だけ送ります。約1秒後に、元のクリップボードの内容を戻します |
+| 文書全体を編集する画面、コンボボックス（選択肢つきの入力欄）として報告される欄、ターミナル、種類や状態を読み取れない欄 | 入れずに、文章を自動でコピーします | なし（ご自身で Ctrl+V で貼り付けます） |
+| 録音中に別の欄へ移動した場合 | どちらの欄にも入れずに、文章を自動でコピーします | なし |
+| VoiceFlow の画面のマイクボタンから始めた録音 | 挿入も自動のコピーもしません。画面のコピーボタンを使います | なし |
+
+Windows Forms と WPF は、Windows 用のアプリの画面を作るための部品の種類です。どの種類の入力欄かは、VoiceFlow が自動で見分けます。
+
+この表は、VoiceFlow の作りから決まる動きです。メモ帳やブラウザーなど、個々のアプリで実際にこのとおりになるかどうかは、Windows ではまだ確かめていません（「確認状況」を参照）。
+
+貼り付けを送った場合、相手のアプリが実際に貼り付けたかどうかは VoiceFlow からは分かりません。そのため表示は「貼り付けを送信しました。」となり、コピーのボタンも残ります。
+
+声が入っていなかったときは、挿入もコピーもせず、「音声が入っていませんでした。マイクを確認してください。」と表示します。
+
+### 必ず断るもの
+
+次の場合は、どの方法でも挿入しません。文章は自動でコピーします。
+
+- パスワード欄
+- 読み取り専用の欄、入力できない状態の欄
+- 管理者として実行中のアプリ（VoiceFlow より高い権限で動いているアプリ）
+- VoiceFlow 自身の画面
+
+入力欄について必要な情報を読み取れなかった場合も、同じ扱いにします。
+
+### キャンセル
+
+録音中も、文字にしている途中でも、オーバーレイの「キャンセル」で取りやめられます。取りやめた録音は残りません。オーバーレイのボタンはマウスで押します。キーボードでの操作にはまだ対応していません。
+
+### 通知領域と終了
+
+- ウィンドウを閉じても、VoiceFlow は通知領域で動き続けます。その実行で初めて閉じたときに、「VoiceFlow は通知領域で動作中です」と通知します。
+- 通知領域の VoiceFlow のアイコンを右クリックすると、画面の表示、設定、音声入力の開始と停止、終了を選べます。メニューから始めた録音は、メニューを開いた時点で入力欄からカーソルが外れるため、多くの場合コピーになります。
+- 終了するときは、通知領域のアイコンを右クリックして「終了」を選びます。
+- 画面をもう一度表示したいときは、VoiceFlow.exe をもう一度開きます。すでに動いている VoiceFlow の画面が表示され、2つ目は起動しません。
+- ターミナルなどから終了させたいときは、「VoiceFlow」フォルダーで次を実行します。動いている VoiceFlow に終了を依頼します。動いていなければ何もしません。
+
+  ```powershell
+  .\VoiceFlow.exe --exit
+  ```
+
+### 録音の長さ
+
+録音は10分で自動的に止まり、「録音が10分に達したため停止しました。」と表示して、そこまでの音声を文字にします。録音中にマイクが外れたときも、「マイクが切断されたため、ここまでの音声を認識します。」と表示して、そこまでの音声を文字にします。
+
+## 設定
+
+設定の画面でできるのは、音声モデルのダウンロードです。それ以外は、環境変数（アプリを起動する前に Windows 側で設定しておく値）で切り替えます。どれも指定しなくても使えます。
+
+| 環境変数 | 用途 | 必須か |
+|---|---|---|
+| `VOICEFLOW_ENGINE` | 認識の方法を固定します。`whisper` または `windows`（Windows 音声認識）。指定しない場合は、音声モデルがあり、Whisper を動かせる環境なら Whisper を、そうでなければ Windows 音声認識を使います | 任意 |
+| `VOICEFLOW_WHISPER_MODEL_PATH` | 既定の場所の代わりに使う音声モデルのファイルを指定します。GGML 形式（Whisper のモデルを保存するための形式の1つ）のファイルです | 任意 |
+| `VOICEFLOW_DEV_AUDIO_FILE` | 開発と自動確認のためのものです。マイクの代わりに、指定した WAV ファイル（16 kHz、モノラル、16 ビット）を音声として使います。Whisper で認識するときだけ働きます | 任意（ふだんは使いません） |
+| `VOICEFLOW_DEV_EVENT_LOG` | 開発と自動確認のためのものです。指定したファイルに、録音の開始や挿入の結果などの出来事を1行ずつ書きます。認識した文章、ウィンドウのタイトル、入力欄の内容は書きません | 任意（ふだんは使いません） |
+
+保存場所は次のとおりです。
+
+| 保存されるもの | 場所 |
+|---|---|
+| 音声モデル | `%LOCALAPPDATA%\MaguroJP\VoiceFlow\models\ggml-small.bin` |
+| 予期しないエラーの記録 | `%LOCALAPPDATA%\MaguroJP\VoiceFlow\error.log`。エラーの種類、メッセージ、発生した場所を書きます。認識した文章とクリップボードの内容は書きません |
+
+録音した音声と認識した文章は、ファイルに保存しません。
+
+## 仕組み
+
+1回の音声入力は、次の順に進みます。
+
+```mermaid
+flowchart TD
+    trigger["ショートカットを押す"]
+    capture["入力先を調べ始める（種類と状態だけ。内容は読まない）"]
+    record["録音する（メモリー上、最長10分）"]
+    detect{"声が入っているか"}
+    nothing["何もしない（挿入もコピーもしない）"]
+    whisper["声の部分を Whisper で文字にする"]
+    decide{"入力先を確かめ直し、挿入の方法を決める"}
+    replace["選択範囲を置き換える（標準の入力欄）"]
+    paste["Ctrl+V を1回送る（書き込めると確認できた欄）"]
+    copy["文章をコピーする（それ以外、または確認できないとき）"]
+
+    trigger --> capture
+    capture --> record
+    record -->|"もう一度押して止める"| detect
+    detect -->|"いいえ"| nothing
+    detect -->|"はい"| whisper
+    whisper --> decide
+    decide --> replace
+    decide --> paste
+    decide --> copy
+```
+
+- 入力先は、UI Automation（画面の部品の種類や状態を、ほかのアプリから調べるための Windows の仕組み）と Windows の基本的な機能で調べます。調べるのは、どのアプリのどの欄か、パスワード欄か、書き込めるか、といった種類と状態だけです。入力欄の内容は読みません。
+- 挿入するかどうか、どの方法を使うかの判断は、Windows に依存しない部分（VoiceFlow.Core）にまとめてあります。そのため、パスワード欄や管理者権限のアプリを必ず断ることを、どの OS でも自動テストで確かめられます。
+- Visual C++ のランタイムが読み込めるかどうかは、録音を始める前に確かめます。話し終えてから失敗して、話した内容が失われるのを防ぐためです。
+
+プロジェクトの関係は次のとおりです。
 
 ```mermaid
 flowchart LR
-    Trigger["Mic button / tray / Ctrl+Shift+Space"] --> Record["Record microphone in memory"]
-    SDK["App using VoiceFlow.SDK"] -->|named pipe| Record
-    Record --> Silent{"Silent?"}
-    Silent -->|yes| Nothing["No text"]
-    Silent -->|no| Whisper["Transcribe locally with Whisper"]
-    Whisper --> Overlay["Show transcript"]
-    Overlay --> Paste["Insert into Edit / RichEdit controls"]
-    Overlay --> Copy["Copy for all other apps"]
-    Whisper --> SDK
+    app["VoiceFlow（Windows 用のアプリ本体）"]
+    core["VoiceFlow.Core（認識の中核と挿入の判断）"]
+    sdk["VoiceFlow.SDK（ほかのアプリ向けの窓口）"]
+    sample["VoiceFlow.SDK.Sample（SDK の使用例）"]
+    tests["VoiceFlow.Core.Tests（自動テスト）"]
+    e2e["VoiceFlow.E2E（Windows での確認用プログラム）"]
+
+    app --> core
+    core --> sdk
+    sample --> sdk
+    tests --> core
+    sdk -.->|"名前付きパイプ"| app
+    e2e -.->|"キー操作とイベントログ"| app
 ```
 
-If the Whisper model is not installed, VoiceFlow uses Windows Speech Recognition instead.
+実線は、プログラムとしての参照です。点線は、動いているアプリとのやり取りです。名前付きパイプは、同じパソコンの中のアプリ同士が通信するための Windows の仕組みです。
 
-## Usage
+### プライバシー
 
-1. Open "設定" and download the Whisper small model (about 488 MB). This is needed only once.
-2. Put the cursor in the target text field and press `Ctrl+Shift+Space`.
-3. Speak, then press the shortcut again or select "停止して確定". "キャンセル" also works while transcribing.
-4. Select "入力欄に挿入" if it is offered, or "コピー" and paste the text yourself.
+- 音声と、認識した文章は、このパソコンの外には送りません。ファイルにも保存しません。
+- 音声モデルは、「設定」でご自身がダウンロードを選んだときにだけ取得します。自動ではダウンロードしません。
+- 貼り付けのために一時的にクリップボードへ置く文章と、あとで戻す元の内容には、Windows のクリップボードの履歴と、ほかの端末との同期（クラウド）に残さないための印を付けます。
+- コピーした文章は、このパソコンの履歴には残りますが、ほかの端末との同期には出さないための印を付けます。
+- 利用状況の送信（テレメトリー）はありません。
 
-## Requirements
+## ディレクトリ構成
 
-- Windows 11 or Windows Server 2022 or later for Whisper, with the VC++ 2022 runtime. On x64, the CPU must support AVX2. Windows 10 is limited to Windows Speech Recognition.
-- .NET 10 SDK to build. `VoiceFlow.SDK` itself targets .NET 8, so existing apps can reference it.
+```text
+.
+├── src/
+│   ├── VoiceFlow/               Windows 用のアプリ本体（WPF）。画面、マイク、通知領域、挿入
+│   ├── VoiceFlow.Core/          認識の中核。録音の決まり、声の検出、Whisper、挿入の判断、SDK 向けの待ち受け
+│   └── VoiceFlow.SDK/           ほかのアプリから使う .NET 用の部品（.NET 8）
+├── samples/
+│   └── VoiceFlow.SDK.Sample/    SDK の使用例（コンソール）
+├── tests/
+│   ├── VoiceFlow.Core.Tests/    自動テスト（どの OS でも動きます）
+│   ├── VoiceFlow.E2E/           Windows での確認用プログラム
+│   └── assets/                  確認用の音声（合成音声）と、その出どころ
+├── scripts/                     ビルドとテスト、パッケージの作成、確認の実行
+├── packaging/                   zip に入れる説明書と、含まれるソフトウェアのライセンス表記
+├── .github/workflows/           GitHub Actions の定義（Windows での確認、リリースの下書き）
+└── docs/                        設計の文書と、決めたことの記録
+```
 
-## Current status
+## 開発者向け
 
-| Area | Status |
-|---|---|
-| Build of all projects | Verified (cross-compiled on Linux) |
-| Sessions, cancellation, SDK communication, download resume | Covered by automated tests |
-| Whisper transcription of Japanese | Verified on Linux with synthesized speech |
-| Windows app: microphone, tray, shortcut, overlay, insertion | Not verified on Windows yet |
-| Direct insertion into browsers, Electron and other custom controls | Not implemented; use copy |
+### ビルドとテスト
 
-Remaining Windows checks are tracked in [Issue #7](https://github.com/Maguro-JP/VoiceFlow/issues/7).
-
-## Development
+.NET 10 SDK が必要です。
 
 ```powershell
-dotnet build VoiceFlow.sln
-dotnet test tests/VoiceFlow.Core.Tests
-dotnet run --project src/VoiceFlow   # Windows only
+dotnet build VoiceFlow.sln -c Release
+dotnet test tests/VoiceFlow.Core.Tests -c Release
+dotnet run --project src/VoiceFlow   # Windows のみ
 ```
 
-`scripts/verify-windows.ps1` runs the build and tests in one step on Windows. Building and testing also work on Linux with the Microsoft .NET SDK; the Ubuntu package lacks the WPF build files.
+- ビルドは、警告 0、エラー 0 で終わる状態を保ちます。
+- Linux でもビルドとテストはできます。Microsoft が配布している SDK が必要です（Ubuntu のパッケージには WPF 用の部品がありません）。
+- Linux でのビルドが示すのは、コンパイルできることだけです。Windows でしか動かない部分の動作は、次の Windows ワークフローで確かめます。
+- Windows では `scripts/verify-windows.ps1` が、アプリ本体と SDK の使用例のビルド、自動テストをまとめて実行します。
 
-| Environment variable | Purpose | Required |
+実際の音声を使うテストは、次の3つの環境変数をすべて指定したときだけ実行されます。指定しない場合はスキップされます。
+
+| 環境変数 | 内容 |
+|---|---|
+| `VOICEFLOW_WHISPER_MODEL_PATH` | 音声モデルのファイル |
+| `VOICEFLOW_TEST_WAV` | 16 kHz、モノラル、16 ビットの WAV ファイル。`tests/assets/ja-sample-16k.wav` が使えます |
+| `VOICEFLOW_TEST_EXPECTED` | 認識結果に含まれているはずの文字。上のファイルでは `公園を散歩` |
+
+確認用の音声モデルは `scripts/get-whisper-model.ps1 -Destination <保存先>` で取得できます。このスクリプトはテストと自動確認のためのもので、アプリ自身が自動でモデルを取得することはありません。
+
+### Windows ワークフロー
+
+`.github/workflows/windows.yml` は、プルリクエストごとに GitHub の Windows 環境で動きます。文書だけを変更した場合は動きません。各ステップが確かめることは次のとおりです。
+
+| ステップ | 確かめること |
+|---|---|
+| Build and test | Windows でアプリ本体と SDK の使用例がビルドでき、自動テストが通ること |
+| Start the app and exit | ビルドしたアプリが起動して画面を表示し、SDK 向けの待ち受けが応答し、Windows のサインアウトと同じ依頼を受けて終了コード 0 で終わること |
+| Get the test model | 確認用の音声モデルを取得し、大きさと SHA-256 が正しいこと。一度取得したモデルは、次の実行のために保管して使い回します |
+| Package | 配布用の zip を作れること。必要なファイルと、含まれるソフトウェアのライセンス表記がそろっていること |
+| End-to-end check on Windows | 作った zip の中身を起動し、ショートカットを押して、実際の入力欄に文章が入ること、パスワード欄と読み取り専用の欄には入らないこと、クリップボードの内容が戻ること、二重起動と `--exit` が働くこと |
+| Upload the end-to-end results、Upload the package | 確認の結果（表、イベントログ、画面の画像）と zip を、実行結果に7日間保存すること。途中のステップが失敗した場合も保存します |
+
+現在の版は、Windows ではまだ実行していません。状況は「確認状況」の節にまとめています。
+
+### Windows での確認用プログラムを手元で動かす
+
+`tests/VoiceFlow.E2E` は、アプリを実際の使い方どおりに最初から最後まで動かして確かめるプログラムです。マイクの代わりに合成音声の WAV ファイルを使い、アプリが `VOICEFLOW_DEV_EVENT_LOG` に書く記録を読んで進み具合を確かめます。Windows でだけ動きます。
+
+注意: このプログラムは、動いている間、キーボードとマウスを操作し、クリップボードの内容を何度も書き換えます。書き換える前の内容は戻しません。VoiceFlow、メモ帳、Microsoft Edge を起動して終了させます。作業に使っていないパソコンか、仮想マシンで動かしてください。始める前に、VoiceFlow とメモ帳を閉じておいてください。
+
+```powershell
+./scripts/get-whisper-model.ps1 -Destination artifacts/model/ggml-small.bin
+./scripts/package-windows.ps1 -Output artifacts
+./scripts/run-e2e.ps1 -App artifacts/VoiceFlow/VoiceFlow.exe -Model artifacts/model/ggml-small.bin `
+    -Wav tests/assets/ja-sample-16k.wav -Expect '公園を散歩' -Output artifacts/e2e
+```
+
+確かめる内容と結果のファイルは、[tests/VoiceFlow.E2E/README.md](tests/VoiceFlow.E2E/README.md) にあります。
+
+### パッケージとリリース
+
+- `scripts/package-windows.ps1` は、.NET を入れていないパソコンでも動く形（自己完結）で x64 用にアプリをまとめ、`artifacts/VoiceFlow` フォルダー、`artifacts/VoiceFlow-win-x64.zip`、その SHA-256 を書いた `artifacts/VoiceFlow-win-x64.zip.sha256` を作ります。説明書（`packaging/はじめにお読みください.txt`）とライセンス表記（`packaging/THIRD-PARTY-NOTICES.txt`）も zip に入れます。
+- `.github/workflows/release.yml` は、「v」で始まるタグが push されたときに動きます。ビルドとテスト、パッケージの作成、Windows での確認をもう一度行い、zip と SHA-256 を添付したリリースの下書きを作ります。公開は、持ち主がファイルを確かめてから手で行います。このワークフローはまだ一度も実行していません。
+- タグの push とリリースの公開は、持ち主が依頼したときにだけ行います。
+
+### 文書
+
+- [docs/PRODUCT_SPEC.md](docs/PRODUCT_SPEC.md): 製品と技術の仕様。実装の範囲を変える前に読みます。
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): 部品の分け方と処理の流れ。
+- [docs/SDK_INTEGRATION.md](docs/SDK_INTEGRATION.md): ほかのアプリから SDK を使う方法。
+- [docs/ROADMAP.md](docs/ROADMAP.md): 進め方と、段階ごとの完了条件。
+- [docs/decisions.md](docs/decisions.md): 決めたことと、その理由の記録。
+- [samples/VoiceFlow.SDK.Sample/README.md](samples/VoiceFlow.SDK.Sample/README.md): SDK の使用例。
+- [tests/assets/README.md](tests/assets/README.md): 確認用の音声の出どころとライセンス。
+
+## 確認状況
+
+確認の方法は3つに分けています。どの OS でも動く自動テスト（Linux で実行）、GitHub の Windows 環境で動く確認（Windows ワークフロー）、実際のパソコンでしか確かめられないものです。Linux でのビルドやテストの成功は、Windows での動作の確認には数えません。
+
+| 項目 | 確認の方法 | 状況 |
 |---|---|---|
-| `VOICEFLOW_ENGINE` | Force `whisper` or `windows` | No |
-| `VOICEFLOW_WHISPER_MODEL_PATH` | Use another GGML model file | No; needed for real-speech tests |
-| `VOICEFLOW_TEST_WAV` | 16 kHz mono 16-bit WAV with a 44-byte header | Only for real-speech tests |
-| `VOICEFLOW_TEST_EXPECTED` | Text that must appear in its transcript | Only for real-speech tests |
+| すべてのプロジェクトのビルド | `dotnet build VoiceFlow.sln` | Linux で確認しています。これが示すのはコンパイルできることだけです |
+| 挿入の判断（パスワード欄、読み取り専用、管理者権限、VoiceFlow 自身、入力先が同じかどうか） | 自動テスト（`InsertionPolicyTests`） | Linux で確認しています |
+| 貼り付ける文章の整形（改行を空白にする）、クリップボードの控えの決まり | 自動テスト | Linux で確認しています |
+| 声の検出（無音、一定の雑音、単発の物音を文字にしない） | 自動テスト | Linux で確認しています。実際のマイクの雑音では未確認です |
+| 録音の決まり（マイクが外れても音声を残す、10分の上限） | 自動テスト（マイクの代わりの部品を使用） | Linux で確認しています。実際のマイクでは未確認です |
+| Whisper による日本語の認識 | 合成音声を使う自動テスト | Linux で確認しています。人の声と実際のマイクでの精度は未確認です |
+| SDK との通信（開始、途中結果、停止、キャンセル、利用側のアプリが終了したときの解放） | 自動テスト | Linux で確認しています |
+| 音声モデルのダウンロードの再開と検査 | 自動テスト（模擬のサーバー） | Linux で確認しています。実際の回線の中断では未確認です |
+| Windows でのビルド、テスト、起動と終了 | Windows ワークフロー | 現在の版は、Windows ではまだ実行していません。挿入、認識、起動と終了の仕組みが現在の形になる1つ前の版では成功しています |
+| 配布用の zip の作成 | Windows ワークフローの Package | Windows ではまだ実行していません |
+| 標準の入力欄への挿入（Win32 の入力欄、Windows Forms のテキストボックス） | Windows での確認用プログラム（`native-edit`、`winforms-textbox`） | Windows ではまだ実行していません |
+| WPF のテキストボックスへの貼り付けと、クリップボードの復元（文字、画像） | 同（`wpf-textbox`、`wpf-textbox-image-clipboard`） | Windows ではまだ実行していません |
+| パスワード欄と読み取り専用の欄を断ること、入力先が変わったときに入れないこと | 同（`wpf-password`、`winforms-password`、`wpf-readonly`、`focus-moved`） | Windows ではまだ実行していません |
+| 二重起動の防止と `VoiceFlow.exe --exit` | 同（`second-instance`、`exit`） | Windows ではまだ実行していません |
+| メモ帳と Microsoft Edge への挿入 | 同（`notepad`、`edge-textarea`、`edge-password`）。結果を報告するだけで、失敗しても全体は失敗にしません | Windows ではまだ実行していません |
+| 実際のマイクでの録音、マイクの切断、10分での自動停止 | 実際のパソコンが必要です | 未確認です |
+| Windows 11 のメモ帳など、ふだん使うアプリでの利用 | 実際のパソコンが必要です | 未確認です |
+| Visual C++ のランタイムが入っていないパソコンでの案内 | 実際のパソコンが必要です（GitHub の Windows 環境には入っているため、自動では確かめられません） | 未確認です |
+| 管理者として実行中のアプリを断ること | 判断は自動テスト。実際のアプリでは実際のパソコンが必要です | 判断は Linux で確認しています。実際のアプリでは未確認です |
+| Electron で作られたアプリ（チャットのアプリなど）、Word | 実際のパソコンが必要です | 未確認です |
+| 人の声での認識の精度 | 実際のパソコンが必要です | 未確認です |
+| オーバーレイのキーボード操作、マイクの選択、インストーラー、コード署名 | なし | まだ対応していません |
 
-Real-speech tests are skipped unless all three of their variables are set.
+Windows での確認の残りは [Issue #7](https://github.com/Maguro-JP/VoiceFlow/issues/7) で管理しています。
 
-See the [Product & Technical Design](docs/PRODUCT_SPEC.md) before changing architecture or implementation scope.
+## ライセンス
+
+- このリポジトリには、VoiceFlow 自体のライセンスを定める LICENSE ファイルがまだありません。
+- zip に含まれるほかのソフトウェア（.NET、Whisper.net、NAudio など）のライセンス表記は、[packaging/THIRD-PARTY-NOTICES.txt](packaging/THIRD-PARTY-NOTICES.txt) にあります。
+- 確認用の音声（合成音声）の出どころとライセンスは、[tests/assets/README.md](tests/assets/README.md) にあります。
