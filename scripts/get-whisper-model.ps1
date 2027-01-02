@@ -57,11 +57,22 @@ if ($folder) {
 # The progress display slows large downloads down considerably.
 $ProgressPreference = "SilentlyContinue"
 
+# Without limits a stalled connection would wait forever and never reach the next attempt. Both limits
+# cover silence only, not the length of the download. Windows PowerShell 5.1 does not have them.
+$limits = @{}
+if ($PSVersionTable.PSVersion -ge [version]"7.4") {
+    $limits = @{ ConnectionTimeoutSeconds = 30; OperationTimeoutSeconds = 30 }
+}
+
 $attempts = 3
 for ($attempt = 1; $attempt -le $attempts; $attempt++) {
     try {
         Write-Host "Downloading the model (about 488 MB), attempt $attempt of $attempts ..."
-        Invoke-WebRequest -Uri $modelUrl -OutFile $partialPath -UseBasicParsing
+        Invoke-WebRequest -Uri $modelUrl -OutFile $partialPath -UseBasicParsing @limits
+        $problem = Get-ModelProblem $partialPath
+        if ($problem) {
+            throw "the file was rejected because $problem"
+        }
         break
     }
     catch {
@@ -75,12 +86,6 @@ for ($attempt = 1; $attempt -le $attempts; $attempt++) {
         Write-Host "The download failed: $($_.Exception.Message). Trying again in 5 seconds."
         Start-Sleep -Seconds 5
     }
-}
-
-$problem = Get-ModelProblem $partialPath
-if ($problem) {
-    Remove-Item -LiteralPath $partialPath -Force
-    throw "The downloaded model was rejected and deleted because $problem."
 }
 
 if (Test-Path -LiteralPath $destinationPath) {

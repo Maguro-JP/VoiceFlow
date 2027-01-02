@@ -10,16 +10,23 @@ Whisper libraries have to stay separate files.
 
 This file contains a Japanese file name and is saved as UTF-8 with a byte order mark, so that
 Windows PowerShell 5.1 reads it correctly as well.
+
+-Version stamps the files with a version such as 1.2.0 or 1.2.0-rc.1. Without it the project's default is used.
 #>
 [CmdletBinding()]
 param(
-    [string]$Output = "artifacts"
+    [string]$Output = "artifacts",
+    [string]$Version = ""
 )
 
 $ErrorActionPreference = "Stop"
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $project = Join-Path $repoRoot "src/VoiceFlow/VoiceFlow.csproj"
 $packaging = Join-Path $repoRoot "packaging"
+if ($Version -and $Version -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$') {
+    throw "'$Version' is not a version such as 1.2.0 or 1.2.0-rc.1."
+}
+
 $readMe = "はじめにお読みください.txt"
 $notices = "THIRD-PARTY-NOTICES.txt"
 
@@ -48,8 +55,9 @@ foreach ($stale in @($archive, $checksum)) {
 }
 
 Write-Host "== Publish the app for win-x64 ==" -ForegroundColor Cyan
+$versionArguments = @(if ($Version) { "-p:Version=$Version" })
 & dotnet publish $project --configuration Release --runtime win-x64 --self-contained `
-    --output $appFolder --nologo -p:PublishTrimmed=false -p:PublishSingleFile=false
+    --output $appFolder --nologo -p:PublishTrimmed=false -p:PublishSingleFile=false @versionArguments
 if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed." }
 
 # The two documents are opened with Notepad by the people who download the package. They get a byte
@@ -59,6 +67,27 @@ foreach ($document in @($readMe, $notices)) {
     $text = [System.IO.File]::ReadAllText((Join-Path $packaging $document)) -replace "`r?`n", "`r`n"
     [System.IO.File]::WriteAllText((Join-Path $appFolder $document), $text, $utf8WithBom)
 }
+
+# The .NET runtime and System.Speech contain material of others whose licences ask for their notices to be
+# passed on. Each ships them as a file that publishing leaves out, so they are copied from the packages used.
+$runtimePacks = & dotnet msbuild $project -t:ResolveFrameworkReferences -getItem:ResolvedRuntimePack `
+    -p:Configuration=Release -p:RuntimeIdentifier=win-x64 -p:SelfContained=true -nologo
+if ($LASTEXITCODE -ne 0) { throw "The .NET runtime packages could not be located." }
+$runtimePack = ($runtimePacks | Out-String | ConvertFrom-Json).Items.ResolvedRuntimePack |
+    Where-Object { $_.Identity -eq "Microsoft.NETCore.App.Runtime.win-x64" }
+if (-not $runtimePack) { throw "The .NET runtime package is not among the resolved packages." }
+
+$assets = Get-Content -LiteralPath (Join-Path $repoRoot "src/VoiceFlow/obj/project.assets.json") -Raw | ConvertFrom-Json
+$packageFolder = @($assets.packageFolders.PSObject.Properties.Name)[0]
+$speechPackage = @($assets.libraries.PSObject.Properties | Where-Object { $_.Name -like "System.Speech/*" })[0]
+if (-not $speechPackage) { throw "System.Speech is not among the restored packages." }
+
+$licenses = Join-Path $appFolder "licenses"
+New-Item -ItemType Directory -Force -Path $licenses | Out-Null
+Copy-Item -LiteralPath (Join-Path $runtimePack.PackageDirectory "THIRD-PARTY-NOTICES.TXT") `
+    -Destination (Join-Path $licenses "dotnet-runtime-THIRD-PARTY-NOTICES.txt")
+Copy-Item -LiteralPath (Join-Path (Join-Path $packageFolder $speechPackage.Value.path) "THIRD-PARTY-NOTICES.TXT") `
+    -Destination (Join-Path $licenses "system-speech-THIRD-PARTY-NOTICES.txt")
 
 # Without any one of these files the app does not start, cannot recognize speech or cannot record.
 # The list is checked so that a change in a dependency cannot silently produce a broken package.
@@ -83,7 +112,8 @@ $required = @(
     # Windows speech recognition, used when Whisper cannot run
     "System.Speech.dll",
     # Documents for the person who downloads the package
-    $readMe, $notices
+    $readMe, $notices,
+    "licenses/dotnet-runtime-THIRD-PARTY-NOTICES.txt", "licenses/system-speech-THIRD-PARTY-NOTICES.txt"
 )
 $missing = @($required | Where-Object { -not (Test-Path -LiteralPath (Join-Path $appFolder $_) -PathType Leaf) })
 if ($missing.Count -gt 0) {
@@ -94,10 +124,15 @@ if ($missing.Count -gt 0) {
 # that was added or updated without the notices being brought up to date stops the packaging here.
 $noticeText = [System.IO.File]::ReadAllText((Join-Path $appFolder $notices))
 $libraries = (Get-Content -LiteralPath (Join-Path $appFolder "VoiceFlow.deps.json") -Raw | ConvertFrom-Json).libraries
-$unlisted = @($libraries.PSObject.Properties |
+$shipped = @($libraries.PSObject.Properties |
     Where-Object { $_.Value.type -eq "package" } |
-    ForEach-Object { $_.Name.Replace("/", " ") } |
-    Where-Object { -not $noticeText.Contains($_) })
+    ForEach-Object { $_.Name.Replace("/", " ") })
+# Whisper.net.Runtime contributes only native files, which the list above leaves out. The project files name it.
+$referenced = @(foreach ($name in @("VoiceFlow", "VoiceFlow.Core")) {
+    $projectFile = [xml](Get-Content -LiteralPath (Join-Path $repoRoot "src/$name/$name.csproj") -Raw)
+    $projectFile.SelectNodes("//PackageReference") | ForEach-Object { "$($_.Include) $($_.Version)" }
+})
+$unlisted = @($shipped + $referenced | Sort-Object -Unique | Where-Object { -not $noticeText.Contains($_) })
 if ($unlisted.Count -gt 0) {
     throw "packaging/$notices does not name these packages and versions:`n  " + ($unlisted -join "`n  ")
 }
