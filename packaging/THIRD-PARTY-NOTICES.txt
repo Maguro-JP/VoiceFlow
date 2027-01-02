@@ -1,0 +1,200 @@
+Third-party software in VoiceFlow for Windows
+=============================================
+
+The VoiceFlow package for Windows contains the third-party components listed below.
+Unless another source is named, the statements here are taken from the metadata and the licence
+files of the NuGet packages that the components come from. Where a package ships its licence as a file, that text is
+reproduced word for word; only line breaks were added. The file VoiceFlow.deps.json in this
+folder lists the exact versions of the components in this package.
+
+------------------------------------------------------------------------------
+.NET Runtime and Windows Desktop Runtime (WPF and Windows Forms)
+------------------------------------------------------------------------------
+
+Packages:    Microsoft.NETCore.App.Runtime.win-x64
+             Microsoft.WindowsDesktop.App.Runtime.win-x64
+             (.NET 10; the exact version is the one in VoiceFlow.deps.json)
+Authors:     Microsoft
+Copyright:   (c) Microsoft Corporation. All rights reserved.
+Licence:     MIT, except for the files listed below
+Project:     https://dot.net/
+Source:      https://github.com/dotnet/dotnet
+
+Microsoft states other terms for these files
+(https://github.com/dotnet/core/blob/main/license-information-windows.md):
+
+    .NET Library License (https://dotnet.microsoft.com/dotnet_library_license.htm)
+        coreclr.dll
+        PresentationNative_cor3.dll
+        vcruntime140_cor3.dll
+        wpfgfx_cor3.dll
+    Windows SDK License (https://learn.microsoft.com/legal/windows-sdk/license)
+        D3DCompiler_47_cor3.dll
+
+Licence text shipped in both packages (LICENSE.TXT and LICENSE):
+
+    The MIT License (MIT)
+
+    Copyright (c) .NET Foundation and Contributors
+
+    All rights reserved.
+
+    Permission is hereby granted, free of charge, to any person obtaining a copy
+    of this software and associated documentation files (the "Software"), to deal
+    in the Software without restriction, including without limitation the rights
+    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+    copies of the Software, and to permit persons to whom the Software is
+    furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in all
+    copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+    SOFTWARE.
+
+The package Microsoft.NETCore.App.Runtime.win-x64 also contains a file named
+THIRD-PARTY-NOTICES.TXT with the notices for third-party material inside the .NET Runtime.
+It is included here as licenses/dotnet-runtime-THIRD-PARTY-NOTICES.txt.
+
+------------------------------------------------------------------------------
+System.Speech 8.0.0
+------------------------------------------------------------------------------
+
+Authors:     Microsoft
+Copyright:   (c) Microsoft Corporation. All rights reserved.
+Licence:     MIT
+Project:     https://dot.net/
+Source:      https://github.com/dotnet/runtime
+
+The package ships the same licence text as the .NET Runtime above (LICENSE.TXT), and a file named
+THIRD-PARTY-NOTICES.TXT, included here as licenses/system-speech-THIRD-PARTY-NOTICES.txt.
+
+------------------------------------------------------------------------------
+Microsoft.Extensions.AI.Abstractions 11.1.0
+------------------------------------------------------------------------------
+
+Authors:     Microsoft
+Copyright:   (c) Microsoft Corporation. All rights reserved.
+Licence:     MIT (https://licenses.nuget.org/MIT)
+Project:     https://dot.net/
+Source:      https://github.com/dotnet/extensions
+
+The package states its licence as an identifier and ships no licence file.
+
+------------------------------------------------------------------------------
+Whisper.net 1.9.6
+------------------------------------------------------------------------------
+
+Authors:     Sandro Hanea
+Licence:     MIT, shipped as the file LICENSE
+Project:     https://github.com/sandrohanea/whisper.net
+
+Licence text shipped in the package:
+
+    MIT License
+
+    Copyright (c) 2024 sandrohanea
+
+    Permission is hereby granted, free of charge, to any person obtaining a copy
+    of this software and associated documentation files (the "Software"), to deal
+    in the Software without restriction, including without limitation the rights
+    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+    copies of the Software, and to permit persons to whom the Software is
+    furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in all
+    copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+    SOFTWARE.
+
+------------------------------------------------------------------------------
+Whisper.net.Runtime 1.9.6
+(whisper.dll, ggml-whisper.dll, ggml-base-whisper.dll and ggml-cpu-whisper.dll in the
+folder "runtimes")
+------------------------------------------------------------------------------
+
+Authors:     Sandro Hanea
+Licence:     MIT (https://licenses.nuget.org/MIT)
+Project:     https://github.com/sandrohanea/whisper.net
+
+The package states its licence as an identifier and ships no licence file. Its read-me describes
+the libraries as .NET bindings for OpenAI Whisper "made possible by whisper.cpp"
+(https://github.com/ggerganov/whisper.cpp) and refers to
+https://github.com/sandrohanea/whisper.net/blob/main/LICENSE for the licence.
+
+------------------------------------------------------------------------------
+whisper.cpp and ggml (compiled into the four native libraries of Whisper.net.Runtime)
+------------------------------------------------------------------------------
+
+Files:       whisper.dll, ggml-whisper.dll, ggml-base-whisper.dll, ggml-cpu-whisper.dll
+Licence:     MIT
+Source:      https://github.com/ggml-org/whisper.cpp
+             (commit 96ec4d9823e9d0211944172da35f9f29134af990, the one Whisper.net 1.9.6 builds)
+
+Licence text from that source:
+
+    MIT License
+
+    Copyright (c) 2023-2026 The ggml authors
+
+    Permission is hereby granted, free of charge, to any person obtaining a copy
+    of this software and associated documentation files (the "Software"), to deal
+    in the Software without restriction, including without limitation the rights
+    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+    copies of the Software, and to permit persons to whom the Software is
+    furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in all
+    copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+    SOFTWARE.
+
+------------------------------------------------------------------------------
+NAudio 2.2.1
+(with NAudio.Core 2.2.1, NAudio.Asio 2.2.1, NAudio.Midi 2.2.1, NAudio.Wasapi 2.2.1,
+NAudio.WinForms 2.2.1 and NAudio.WinMM 2.2.1)
+------------------------------------------------------------------------------
+
+Authors:     Mark Heath & Contributors
+Copyright:   (c) Mark Heath 2023
+Licence:     shipped as the file license.txt in the package NAudio; the other NAudio packages
+             state the identifier MIT (https://licenses.nuget.org/MIT)
+Project:     https://github.com/naudio/NAudio
+
+Licence text shipped in the package NAudio:
+
+    Copyright 2020 Mark Heath
+
+    Permission is hereby granted, free of charge, to any person obtaining a copy of
+    this software and associated documentation files (the "Software"), to deal in the
+    Software without restriction, including without limitation the rights to use,
+    copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the
+    Software, and to permit persons to whom the Software is furnished to do so,
+    subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in all
+    copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
+    FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+    COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN
+    AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+    WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.

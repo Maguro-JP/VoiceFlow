@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>12.0</LangVersion>
+    <PackageId>VoiceFlow.SDK</PackageId>
+    <AssemblyName>VoiceFlow.SDK</AssemblyName>
+    <RootNamespace>VoiceFlow.SDK</RootNamespace>
+    <Description>Local IPC client SDK for the VoiceFlow voice input host.</Description>
+  </PropertyGroup>
+</Project>

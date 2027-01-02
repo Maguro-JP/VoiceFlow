@@ -1,0 +1,49 @@
+<Window x:Class="VoiceFlow.WindowsHost.SettingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="VoiceFlow 設定" Width="520" SizeToContent="Height" Closing="SettingsWindow_Closing"
+        WindowStartupLocation="CenterOwner" ResizeMode="NoResize"
+        Background="#10121A" Foreground="#F5F6FA"
+        FontFamily="Segoe UI Variable Display, Yu Gothic UI">
+    <Grid Margin="28">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <StackPanel>
+            <TextBlock Text="VOICEFLOW" Foreground="#A99AFF" FontSize="10" FontWeight="Bold"/>
+            <TextBlock Text="設定" FontSize="26" FontWeight="SemiBold" Margin="0,5,0,0"/>
+            <TextBlock Text="音声認識エンジンとローカルモデルを管理します。" Foreground="#A8AABD" Margin="0,7,0,0"/>
+        </StackPanel>
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Focusable="False">
+            <StackPanel>
+                <Border Background="#1B1F2D" CornerRadius="14" Padding="16" Margin="0,22,0,0">
+                    <StackPanel>
+                        <TextBlock Text="Whisper small · 日本語対応" FontWeight="SemiBold" FontSize="15"/>
+                        <TextBlock x:Name="ModelStatusText" Text="モデルの状態を確認しています…" Foreground="#B9BDCC" Margin="0,7,0,0" TextWrapping="Wrap"/>
+                        <TextBlock Text="約488MB · CPU推論 · 初回のみ明示的なダウンロードが必要" Foreground="#858BA0" FontSize="11" Margin="0,7,0,0"/>
+                        <ProgressBar x:Name="DownloadProgress" Height="7" Margin="0,14,0,0" Minimum="0" Maximum="100" Visibility="Collapsed"/>
+                        <TextBlock x:Name="ProgressText" Foreground="#B9BDCC" FontSize="11" Margin="0,6,0,0" TextWrapping="Wrap"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
+                            <Button x:Name="DownloadButton" Content="モデルをダウンロード" Click="DownloadButton_Click" Background="#8067F5"/>
+                            <Button x:Name="CancelButton" Content="キャンセル" Click="CancelButton_Click" Margin="8,0,0,0" Visibility="Collapsed"/>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+                <Border Background="#171A25" CornerRadius="14" Padding="16" Margin="0,16,0,0">
+                    <StackPanel>
+                        <TextBlock Text="プライバシー" FontWeight="SemiBold"/>
+                        <TextBlock Text="音声と認識結果はローカル処理を基本とし、モデルは自動ダウンロードしません。モデル取得はユーザーがこの画面で開始した場合に限ります。" Foreground="#A8AABD" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                        <TextBlock Text="Whisper を使うには、Windows 11、AVX2 に対応した CPU、Microsoft Visual C++ 再頒布可能パッケージ (x64) が必要です。Windows や CPU が対応していない場合は、Windows 音声認識を使います。" Foreground="#A8AABD" TextWrapping="Wrap" Margin="0,10,0,0"/>
+                        <Button Content="Visual C++ 再頒布可能パッケージを入手" Click="RuntimeButton_Click" HorizontalAlignment="Left" Margin="0,10,0,0" Padding="12,6" FontSize="11"/>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+        <DockPanel Grid.Row="2" Margin="0,18,0,0" LastChildFill="False">
+            <TextBlock Text="モデル保存先: %LOCALAPPDATA%\MaguroJP\VoiceFlow\models" Foreground="#777D91" FontSize="10" VerticalAlignment="Center"/>
+            <Button Content="閉じる" Click="CloseButton_Click" DockPanel.Dock="Right"/>
+        </DockPanel>
+    </Grid>
+</Window>

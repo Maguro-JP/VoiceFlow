@@ -1,36 +1,113 @@
-using System.Speech.Recognition;
+using System.Diagnostics;
 using System.Windows;
+using VoiceFlow.Recognition;
+using VoiceFlow.WindowsHost;
+
 namespace VoiceFlow;
+
+/// <summary>
+/// The app's main window. This part covers the window itself, its status lines and Settings;
+/// the course of a dictation is in MainWindow.Dictation.cs.
+/// </summary>
 public partial class MainWindow : Window
 {
-    private SpeechRecognitionEngine? _recognizer;
-    private string _transcript = "";
-    public MainWindow() => InitializeComponent();
+    private const double PreferredHeight = 640;
 
-    private void MicButton_Click(object sender, RoutedEventArgs e)
+    private SettingsWindow? _settings;
+    private bool _wasHiddenToTray;
+
+    /// <summary>Raised the first time the user closes the window, which only hides it.</summary>
+    public event EventHandler? HiddenToTray;
+
+    public MainWindow()
+    {
+        InitializeComponent();
+        // Small screens with a high scaling factor have less room than the window would like.
+        Height = Math.Min(PreferredHeight, SystemParameters.WorkArea.Height);
+        MinHeight = Math.Min(MinHeight, Height);
+        InitializeDictation();
+        RefreshEngineStatus();
+    }
+
+    /// <summary>Tells the user which global shortcut works in this run, or that none does.</summary>
+    public void ShowShortcut(string? shortcutName) =>
+        ShortcutText.Text = shortcutName is null
+            ? "ショートカットを使えません。ほかのアプリが使用中の可能性があります。"
+            : $"どのアプリからでも {shortcutName} で開始・停止";
+
+    public void ShowAndActivate()
+    {
+        if (!IsVisible)
+            Show();
+        if (WindowState == WindowState.Minimized)
+            WindowState = WindowState.Normal;
+        Activate();
+    }
+
+    /// <summary>
+    /// Opens Settings, or brings it to the front. It is not modal: a modal window would also disable the
+    /// overlay, and a dictation started meanwhile could not be stopped or cancelled there.
+    /// </summary>
+    public void OpenSettings()
+    {
+        ShowAndActivate();
+        if (_settings is null)
+        {
+            _settings = new SettingsWindow { Owner = this };
+            _settings.Closed += (_, _) =>
+            {
+                _settings = null;
+                RefreshEngineStatus();
+            };
+            _settings.Show();
+        }
+
+        _settings.Activate();
+    }
+
+    /// <summary>Shows which engine the next dictation uses and what is missing. Cheap: the model is not verified here.</summary>
+    private void RefreshEngineStatus()
+    {
+        var engine = VoiceFlowEngineFactory.Inspect();
+        var modelWouldHelp = engine is { ModelFileFound: false, WhisperRuntimeSupported: true };
+        EngineText.Text = engine.Kind == EngineKind.Whisper ? "音声認識: Whisper" : "音声認識: Windows 音声認識";
+        SettingsButton.Background = modelWouldHelp ? MicButton.Background : System.Windows.Media.Brushes.Transparent;
+
+        // A dictation in progress owns the status line.
+        if (_current is not null)
+            return;
+
+        StatusText.Text = modelWouldHelp
+            ? "高精度の音声モデルが未導入です。右下の「設定」から導入できます（約488MB）。"
+            : "音声入力の準備ができています";
+    }
+
+    private void OpenExternally(string uri)
     {
         try
         {
-            if (_recognizer is not null) { _recognizer.RecognizeAsyncCancel(); StatusText.Text = "停止しています…"; return; }
-            _recognizer = new SpeechRecognitionEngine(new System.Globalization.CultureInfo("ja-JP"));
-            _recognizer.LoadGrammar(new DictationGrammar());
-            _recognizer.SetInputToDefaultAudioDevice();
-            _recognizer.SpeechRecognized += (_, args) => Dispatcher.Invoke(() => {
-                if (args.Result.Confidence < 0.45) return;
-                _transcript = args.Result.Text; TranscriptText.Text = _transcript; InsertButton.IsEnabled = true;
-            });
-            _recognizer.RecognizeCompleted += (_, _) => Dispatcher.Invoke(() => {
-                StatusText.Text = "音声入力が終了しました"; _recognizer?.Dispose(); _recognizer = null;
-            });
-            StatusText.Text = "聞き取り中…"; _recognizer.RecognizeAsync(RecognizeMode.Multiple);
+            Process.Start(new ProcessStartInfo(uri) { UseShellExecute = true })?.Dispose();
         }
-        catch (Exception ex) { StatusText.Text = "音声認識を開始できません"; MessageBox.Show(ex.Message, "VoiceFlow", MessageBoxButton.OK, MessageBoxImage.Warning); _recognizer?.Dispose(); _recognizer = null; }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or FileNotFoundException)
+        {
+            ErrorLog.Write(ex);
+            StatusText.Text = $"開けませんでした: {uri}";
+        }
     }
 
-    private void InsertButton_Click(object sender, RoutedEventArgs e)
+    private void Window_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
-        if (string.IsNullOrWhiteSpace(_transcript)) return;
-        Clipboard.SetText(_transcript); StatusText.Text = "文章をクリップボードにコピーしました";
+        if (((App)Application.Current).IsExiting)
+            return;
+
+        e.Cancel = true;
+        Hide();
+        if (_wasHiddenToTray)
+            return;
+
+        _wasHiddenToTray = true;
+        HiddenToTray?.Invoke(this, EventArgs.Empty);
     }
-    protected override void OnClosed(EventArgs e) { _recognizer?.Dispose(); base.OnClosed(e); }
+
+    private void SettingsButton_Click(object sender, RoutedEventArgs e) => OpenSettings();
 }

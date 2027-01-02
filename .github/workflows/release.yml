@@ -1,0 +1,112 @@
+name: Release
+
+# Runs when a version tag such as v0.1.0 is pushed. It builds and tests the tagged commit, builds the
+# downloadable Windows package, repeats the Windows end-to-end check with that very package, and attaches
+# the zip and its SHA-256 to a draft release. The release stays a draft: a person looks at the files and
+# publishes it by hand.
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Package, check and draft a release
+    runs-on: windows-latest
+    timeout-minutes: 20
+    permissions:
+      # Creating the draft release needs write access. No other job has it.
+      contents: write
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/cache@v6
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj') }}
+
+      # Checked first, so that a mistyped tag does not fail only after the build.
+      - name: Check the tag name
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          if ($env:RELEASE_TAG -notmatch '^v\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$') {
+              throw "'$env:RELEASE_TAG' is not a version tag such as v1.2.0 or v1.2.0-rc.1."
+          }
+
+      # Same SDK as the pull request check in windows.yml.
+      - name: Select the .NET 10 SDK
+        run: |
+          '{ "sdk": { "version": "10.0.100", "rollForward": "latestFeature" } }' | Set-Content global.json
+          dotnet --version
+
+      - name: Build and test
+        timeout-minutes: 8
+        run: ./scripts/verify-windows.ps1
+
+      - name: Restore the test model from the cache
+        id: model-cache
+        uses: actions/cache/restore@v6
+        timeout-minutes: 3
+        with:
+          path: artifacts/model
+          key: whisper-small-1be3a9b2
+
+      - name: Get the test model
+        timeout-minutes: 5
+        run: ./scripts/get-whisper-model.ps1 -Destination artifacts/model/ggml-small.bin
+
+      - name: Save the test model to the cache
+        if: steps.model-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        timeout-minutes: 3
+        with:
+          path: artifacts/model
+          key: ${{ steps.model-cache.outputs.cache-primary-key }}
+
+      - name: Package
+        timeout-minutes: 6
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: ./scripts/package-windows.ps1 -Output artifacts -Version $env:RELEASE_TAG.Substring(1)
+
+      # The files that get attached to the release are the ones this check has just used.
+      - name: End-to-end check on Windows
+        timeout-minutes: 10
+        run: >-
+          ./scripts/run-e2e.ps1
+          -App artifacts/VoiceFlow/VoiceFlow.exe
+          -Model artifacts/model/ggml-small.bin
+          -Wav tests/assets/ja-sample-16k.wav
+          -Expect '公園を散歩'
+          -Output artifacts/e2e
+
+      - name: Upload the end-to-end results
+        if: always()
+        uses: actions/upload-artifact@v7
+        timeout-minutes: 3
+        with:
+          name: e2e-results
+          path: artifacts/e2e
+          retention-days: 7
+
+      # The tag name reaches the script through the environment, never as part of the command text.
+      - name: Create the draft release
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: ./scripts/draft-release.ps1 -Tag $env:RELEASE_TAG -Output artifacts
