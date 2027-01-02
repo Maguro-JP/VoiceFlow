@@ -515,4 +515,36 @@ public class InsertionPolicyTests
             Assert.Equal("前 後", sanitized);
         }
     }
+
+    [Fact]
+    public void A_standard_edit_control_called_read_only_by_its_application_is_refused() =>
+        AssertBlocked(NativeEdit() with { ValueIsReadOnly = true }, InsertionBlockReason.ReadOnly, "read-only value");
+
+    [Theory]
+    [InlineData(0, 0, 10, 10, true)]
+    [InlineData(1, 0, 10, 10, false)]
+    [InlineData(10, 10, 10, 10, true)]
+    [InlineData(5, 2, 10, 8, false)]
+    [InlineData(null, 0, 10, 99, true)]
+    [InlineData(0, null, 10, 99, true)]
+    [InlineData(0, 0, null, 99, true)]
+    [InlineData(0, 0, 0, 99, true)]
+    public void Text_must_fit_into_the_edit_control(int? length, int? selected, int? limit, int inserted, bool fits) =>
+        Assert.Equal(fits, InsertionPolicy.FitsIntoEdit(new EditTextState(length, selected, limit), inserted));
+
+    [Theory]
+    [InlineData(5, 0, 15, 10, true, true)]
+    [InlineData(5, 0, 14, 10, true, false)]
+    [InlineData(5, 0, 5, 10, false, false)]
+    [InlineData(5, 0, 17, 10, true, true)]
+    [InlineData(5, 3, 12, 10, true, true)]
+    [InlineData(5, 3, 11, 10, true, false)]
+    [InlineData(5, 3, 11, 10, false, true)]
+    [InlineData(5, 0, null, 10, true, true)]
+    [InlineData(null, 0, 3, 10, true, true)]
+    public void A_shortfall_in_length_means_an_incomplete_insertion(
+        int? before, int? selected, int? after, int inserted, bool isClassicEdit, bool complete) =>
+        Assert.Equal(
+            complete,
+            InsertionPolicy.WasInsertedCompletely(new EditTextState(before, selected, null), after, inserted, isClassicEdit));
 }

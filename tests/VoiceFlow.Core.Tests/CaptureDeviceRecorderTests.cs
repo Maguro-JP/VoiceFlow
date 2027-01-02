@@ -298,4 +298,39 @@ public class CaptureDeviceRecorderTests
             Stopped?.Invoke(null);
         }
     }
+
+    [Fact]
+    public async Task Device_that_falls_silent_without_a_word_counts_as_lost()
+    {
+        var device = new FakeCaptureDevice();
+        await using var recorder = new CaptureDeviceRecorder(
+            () => device, TimeSpan.FromMinutes(10), stallTimeout: TimeSpan.FromMilliseconds(200));
+        recorder.Start();
+        device.Deliver(1000);
+
+        Assert.Equal(CaptureEndReason.DeviceLost, await recorder.Ended.WaitAsync(Limit));
+        Assert.Equal(0f, recorder.InputLevel);
+        Assert.Single(await recorder.StopAsync());
+    }
+
+    [Fact]
+    public async Task Device_that_has_not_begun_or_was_stopped_is_not_lost()
+    {
+        var timeout = TimeSpan.FromMilliseconds(50);
+        var slow = new CaptureDeviceRecorder(() => new FakeCaptureDevice(), TimeSpan.FromMinutes(10), stallTimeout: timeout);
+        slow.Start();
+
+        var device = new FakeCaptureDevice();
+        var stopped = new CaptureDeviceRecorder(() => device, TimeSpan.FromMinutes(10), stallTimeout: timeout);
+        stopped.Start();
+        device.Deliver(1);
+        await stopped.StopAsync();
+
+        await Task.Delay(timeout * 6);
+        Assert.False(slow.Ended.IsCompleted);
+        Assert.False(stopped.Ended.IsCompleted);
+        await slow.DisposeAsync();
+        await stopped.DisposeAsync();
+        device.Deliver(2);
+    }
 }

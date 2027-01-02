@@ -16,6 +16,8 @@ public partial class SettingsWindow : Window
     public SettingsWindow()
     {
         InitializeComponent();
+        // On a small screen the middle part scrolls, so that the buttons stay reachable.
+        MaxHeight = SystemParameters.WorkArea.Height;
         DownloadButton.IsEnabled = false;
         Loaded += async (_, _) => await RefreshModelStatusAsync();
     }

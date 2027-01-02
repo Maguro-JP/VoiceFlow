@@ -28,7 +28,7 @@ public sealed class MicrophoneRecorder : IAudioRecorder
         {
             return await _recorder.StopAsync().ConfigureAwait(false);
         }
-        catch (MmException ex)
+        catch (Exception ex) when (ex is MmException or TimeoutException)
         {
             // The recorder reports a device failure only when it left nothing to transcribe.
             throw new VoiceFlowRecognitionException(

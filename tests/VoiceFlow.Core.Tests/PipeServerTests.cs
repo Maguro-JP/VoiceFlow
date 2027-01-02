@@ -165,6 +165,73 @@ public class PipeServerTests
         Assert.True(await finished.Task.WaitAsync(Limit * 2));
     }
 
+    [Fact]
+    public async Task Recording_ends_when_the_client_gives_up_before_it_has_begun()
+    {
+        var gate = new TaskCompletionSource();
+        var engine = new FakeEngine { StartGate = gate.Task };
+        await using var service = new VoiceFlowRecognitionService(() => engine);
+        var server = new VoiceFlowPipeServer(service, _pipeName);
+        server.Start();
+
+        using var givesUp = new CancellationTokenSource();
+        var start = new VoiceFlowClient(_pipeName).StartTranscriptionAsync(cancellationToken: givesUp.Token);
+        await engine.StartEntered.Task.WaitAsync(Limit);
+        givesUp.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => start.WaitAsync(Limit));
+        gate.SetResult();
+
+        for (var i = 0; i < 100 && !engine.Disposed; i++)
+            await Task.Delay(50);
+        Assert.True(engine.Disposed);
+        Assert.Null(service.ActiveSession);
+        await server.StopAsync().WaitAsync(Limit);
+    }
+
+    [Fact]
+    public async Task Request_without_an_end_is_dropped_instead_of_collected()
+    {
+        await using var service = new VoiceFlowRecognitionService(() => new FakeEngine());
+        var server = new VoiceFlowPipeServer(service, _pipeName);
+        server.Start();
+        await using (var pipe = new NamedPipeClientStream(".", _pipeName, PipeDirection.InOut, PipeOptions.Asynchronous))
+        {
+            await pipe.ConnectAsync(5000);
+            var flood = Task.Run(async () =>
+            {
+                var block = new byte[16 * 1024];
+                Array.Fill(block, (byte)'a');
+                while (true)
+                    await pipe.WriteAsync(block);
+            });
+
+            // Writing fails once the server has closed its end, long before its 15 second limit.
+            await Assert.ThrowsAnyAsync<IOException>(() => flood.WaitAsync(Limit));
+        }
+
+        Assert.True((await new VoiceFlowClient(_pipeName).PingAsync().WaitAsync(Limit)).Success);
+        await server.StopAsync().WaitAsync(Limit);
+    }
+
+    [Fact]
+    public async Task Host_can_tell_when_another_application_uses_the_microphone()
+    {
+        await using var service = new VoiceFlowRecognitionService(() => new FakeEngine());
+        var changes = new List<SessionOrigin?>();
+        service.ActiveSessionChanged += (_, _) => changes.Add(service.ActiveSession?.Origin);
+        var server = new VoiceFlowPipeServer(service, _pipeName);
+        server.Start();
+        var client = new VoiceFlowClient(_pipeName);
+
+        var started = await client.StartTranscriptionAsync().WaitAsync(Limit);
+        await client.StopTranscriptionAsync(started.SessionId!).WaitAsync(Limit);
+        var own = await service.StartAsync("ja-JP", null, default);
+        await service.CancelAsync(own.SessionId, default);
+
+        Assert.Equal([SessionOrigin.Sdk, null, SessionOrigin.Host, null], changes);
+        await server.StopAsync().WaitAsync(Limit);
+    }
+
     private sealed class NeverRunsContext : SynchronizationContext
     {
         public override void Post(SendOrPostCallback callback, object? state) { }

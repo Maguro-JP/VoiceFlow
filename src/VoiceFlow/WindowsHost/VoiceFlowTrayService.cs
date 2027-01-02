@@ -11,8 +11,13 @@ internal sealed class VoiceFlowTrayService : IDisposable
     private readonly Forms.ContextMenuStrip _menu;
     private readonly MainWindow _window;
     private readonly Drawing.Icon _trayIcon;
+    private readonly Forms.ToolStripItem _stopSdkSession;
+    private readonly string _toolTip;
 
     public event EventHandler? ExitRequested;
+
+    /// <summary>The user wants to end a recording that another application started.</summary>
+    public event EventHandler? StopSdkSessionRequested;
 
     /// <param name="window">The window the menu acts on.</param>
     /// <param name="shortcutName">The global shortcut in use, or null when there is none.</param>
@@ -26,14 +31,18 @@ internal sealed class VoiceFlowTrayService : IDisposable
             shortcutName is null ? "音声入力を開始 / 停止" : $"音声入力を開始 / 停止  {shortcutName}",
             null,
             (_, _) => ToggleRecognition());
+        _stopSdkSession = _menu.Items.Add(
+            "ほかのアプリの音声入力を止める", null, (_, _) => StopSdkSessionRequested?.Invoke(this, EventArgs.Empty));
+        _stopSdkSession.Visible = false;
         _menu.Items.Add(new Forms.ToolStripSeparator());
         _menu.Items.Add("終了", null, (_, _) => ExitRequested?.Invoke(this, EventArgs.Empty));
 
+        _toolTip = shortcutName is null ? "VoiceFlow - ショートカット未登録" : $"VoiceFlow - {shortcutName}";
         _trayIcon = CreateVoiceFlowIcon();
         _icon = new Forms.NotifyIcon
         {
             Icon = _trayIcon,
-            Text = shortcutName is null ? "VoiceFlow - ショートカット未登録" : $"VoiceFlow - {shortcutName}",
+            Text = _toolTip,
             ContextMenuStrip = _menu,
             Visible = true
         };
@@ -99,6 +108,21 @@ internal sealed class VoiceFlowTrayService : IDisposable
     /// <summary>Shows a notification that needs no answer. Windows may suppress it, so nothing may depend on it.</summary>
     public void Notify(string title, string message) =>
         _icon.ShowBalloonTip(5000, title, message, Forms.ToolTipIcon.Info);
+
+    /// <summary>
+    /// Shows whether another application is using the microphone through VoiceFlow. That happens without any
+    /// VoiceFlow window, so the user must be able to see it and to end it here.
+    /// </summary>
+    public void ShowSdkSession(bool active)
+    {
+        if (_stopSdkSession.Available == active)
+            return;
+
+        _stopSdkSession.Visible = active;
+        _icon.Text = active ? "VoiceFlow - ほかのアプリが音声入力中" : _toolTip;
+        if (active)
+            Notify("ほかのアプリが音声入力を始めました", "マイクを使っています。止めるときは、このアイコンの右クリック メニューから選びます。");
+    }
 
     // Queued instead of called directly, so that the menu has closed before the focused control is looked up.
     private void ToggleRecognition() =>

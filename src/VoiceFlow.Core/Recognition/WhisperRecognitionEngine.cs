@@ -27,10 +27,14 @@ public sealed class WhisperRecognitionEngine : IVoiceRecognitionEngine
     // keeps a failure as well as a success, so every later session sees the same outcome without delay.
     private static readonly Lazy<string?> BundledRuntime = new(WhisperFactory.GetRuntimeInfo);
 
+    // The smallest whisper.cpp model has more than 30 MB, and the part before its weights less than 1 MB.
+    private const long MinimumModelSize = 1024 * 1024;
+
     private readonly string _modelPath;
     private readonly Func<IAudioRecorder> _recorderFactory;
     private readonly bool _isRuntimeSupported;
     private readonly Action _runtimeProbe;
+    private readonly long? _expectedModelSize;
     private Recording? _recording;
     private volatile Task<CaptureEndReason> _captureEnded = new TaskCompletionSource<CaptureEndReason>().Task;
     private string _language = "ja";
@@ -44,12 +48,15 @@ public sealed class WhisperRecognitionEngine : IVoiceRecognitionEngine
     /// Loads the native Whisper library and throws when that is not possible. It runs before anything is
     /// recorded. When omitted, the bundled library is loaded, once per process.
     /// </param>
+    /// <param name="expectedModelSize">Size of the model file in bytes, when it is known.</param>
     public WhisperRecognitionEngine(
         string modelPath,
         Func<IAudioRecorder> recorderFactory,
         bool isRuntimeSupported = true,
-        Action? runtimeProbe = null)
+        Action? runtimeProbe = null,
+        long? expectedModelSize = null)
     {
+        _expectedModelSize = expectedModelSize;
         _modelPath = modelPath;
         _recorderFactory = recorderFactory;
         _isRuntimeSupported = isRuntimeSupported;
@@ -80,6 +87,8 @@ public sealed class WhisperRecognitionEngine : IVoiceRecognitionEngine
         if (!_isRuntimeSupported)
             throw new PlatformNotSupportedException(
                 "The bundled Whisper CPU runtime requires Windows 11 or Windows Server 2022 or later. On x64, AVX, AVX2, FMA and F16C CPU support is also required.");
+
+        CheckModelFile();
 
         // Checked before recording: otherwise a library that cannot be loaded would be discovered only
         // after the user has finished speaking, and what was said would be lost.
@@ -164,7 +173,16 @@ public sealed class WhisperRecognitionEngine : IVoiceRecognitionEngine
     private async Task<string> TranscribeAsync(
         Task<WhisperFactory> model, ReadOnlyMemory<float> samples, CancellationToken cancellationToken)
     {
-        var factory = await model.ConfigureAwait(false);
+        WhisperFactory factory;
+        try
+        {
+            factory = await model.ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            throw InvalidModel($"it could not be loaded ({ex.Message})", ex);
+        }
+
         cancellationToken.ThrowIfCancellationRequested();
 
         var builder = factory.CreateBuilder().WithLanguage(_language).WithThreads(TranscriptionThreads);
@@ -206,6 +224,31 @@ public sealed class WhisperRecognitionEngine : IVoiceRecognitionEngine
             // the transcription that needed the model, and not at all when the recording held no speech.
         }
     }
+
+    /// <summary>
+    /// Finds a truncated or foreign model file before the user has spoken. This costs one short read; the
+    /// complete check against the published hash belongs to the download.
+    /// </summary>
+    /// <remarks>
+    /// whisper.cpp ends the whole process, without an exception that could be caught, when a file stops within
+    /// its first part. Such a file must therefore never reach it.
+    /// </remarks>
+    private void CheckModelFile()
+    {
+        // whisper.cpp model files start with this number, stored in little-endian order.
+        ReadOnlySpan<byte> expectedStart = "lmgg"u8;
+        Span<byte> start = stackalloc byte[expectedStart.Length];
+        using var file = new FileStream(_modelPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        if (file.ReadAtLeast(start, start.Length, throwOnEndOfStream: false) < start.Length || !start.SequenceEqual(expectedStart))
+            throw InvalidModel("it is not a whisper.cpp model");
+        if (file.Length < MinimumModelSize)
+            throw InvalidModel($"it has only {file.Length} bytes");
+        if (_expectedModelSize is { } expected && file.Length != expected)
+            throw InvalidModel($"it has {file.Length} bytes instead of {expected}");
+    }
+
+    private VoiceFlowRecognitionException InvalidModel(string problem, Exception? cause = null) => new(
+        VoiceFlowErrorReason.ModelInvalid, $"The Whisper model at '{_modelPath}' cannot be used: {problem}.", cause);
 
     private static string? BuildPrompt(IReadOnlyList<string>? vocabulary)
     {

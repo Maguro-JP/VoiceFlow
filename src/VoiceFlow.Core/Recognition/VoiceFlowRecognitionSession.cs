@@ -10,8 +10,9 @@ public sealed class VoiceFlowRecognitionSession : IAsyncDisposable
     private readonly string _language;
     private string _partialText = "";
 
-    public VoiceFlowRecognitionSession(IVoiceRecognitionEngine engine, string sessionId, string language)
+    public VoiceFlowRecognitionSession(IVoiceRecognitionEngine engine, string sessionId, string language, SessionOrigin origin = SessionOrigin.Host)
     {
+        Origin = origin;
         _language = language;
         _engine = engine;
         SessionId = sessionId;
@@ -20,6 +21,8 @@ public sealed class VoiceFlowRecognitionSession : IAsyncDisposable
     }
 
     public string SessionId { get; }
+
+    public SessionOrigin Origin { get; }
 
     /// <summary>Cancelled when the session is over, whatever the outcome.</summary>
     public CancellationToken Ended => _ended.Token;

@@ -154,7 +154,7 @@ public sealed class WaveFileAudioRecorderTests : IDisposable
     public async Task File_takes_the_place_of_the_microphone_in_the_engine()
     {
         // A recording without speech, so the deliberately invalid model is never used.
-        var model = Write([]);
+        var model = Write([.. "lmgg"u8, .. new byte[1024 * 1024]]);
         var recording = Write(Wave(new short[16000]));
         await using var engine = new WhisperRecognitionEngine(
             model, () => new WaveFileAudioRecorder(recording), runtimeProbe: () => { });
@@ -168,7 +168,7 @@ public sealed class WaveFileAudioRecorderTests : IDisposable
     [Fact]
     public async Task Unreadable_file_stops_the_engine_before_anything_is_recorded()
     {
-        var model = Write([]);
+        var model = Write([.. "lmgg"u8, .. new byte[1024 * 1024]]);
         await using var engine = new WhisperRecognitionEngine(
             model, () => new WaveFileAudioRecorder(Path.Combine(_directory, "missing.wav")), runtimeProbe: () => { });
 

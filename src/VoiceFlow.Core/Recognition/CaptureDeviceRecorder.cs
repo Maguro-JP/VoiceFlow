@@ -13,6 +13,9 @@ public sealed class CaptureDeviceRecorder : IAudioRecorder
     private const int SampleRate = 16000;
     private static readonly TimeSpan DefaultStopTimeout = TimeSpan.FromSeconds(5);
 
+    // Audio arrives every 100 ms. The limit is far above that so that a busy computer does not trigger it.
+    private static readonly TimeSpan DefaultStallTimeout = TimeSpan.FromSeconds(3);
+
     private readonly object _sync = new();
     private readonly MemoryStream _pcm = new();
     private readonly TaskCompletionSource _captureStopped = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -20,6 +23,8 @@ public sealed class CaptureDeviceRecorder : IAudioRecorder
     private readonly Func<IAudioCaptureDevice> _deviceFactory;
     private readonly long _maxBytes;
     private readonly TimeSpan _stopTimeout;
+    private readonly TimeSpan _stallTimeout;
+    private readonly Timer _stallTimer;
 
     // Guarded by _sync.
     private IAudioCaptureDevice? _device;
@@ -28,20 +33,29 @@ public sealed class CaptureDeviceRecorder : IAudioRecorder
     private bool _started;
     private bool _stopRequested;
     private bool _limitReached;
+    private bool _finished;
 
     private volatile float _inputLevel;
 
     /// <param name="deviceFactory">Creates the device to record from. Called once, by <see cref="Start"/>.</param>
     /// <param name="maxDuration">Audio beyond this duration is not kept; capture stops when it is reached.</param>
     /// <param name="stopTimeout">How long to wait for the device to finish after asking it to stop.</param>
+    /// <param name="stallTimeout">
+    /// How long the device may deliver nothing, once it has begun to, before it counts as lost. A driver does not
+    /// always report that a microphone is gone. Waiting for the first audio is not limited, because a wireless
+    /// headset can take seconds to begin.
+    /// </param>
     public CaptureDeviceRecorder(
-        Func<IAudioCaptureDevice> deviceFactory, TimeSpan maxDuration, TimeSpan? stopTimeout = null)
+        Func<IAudioCaptureDevice> deviceFactory, TimeSpan maxDuration,
+        TimeSpan? stopTimeout = null, TimeSpan? stallTimeout = null)
     {
         ArgumentNullException.ThrowIfNull(deviceFactory);
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(maxDuration, TimeSpan.Zero);
         _deviceFactory = deviceFactory;
         _maxBytes = (long)(maxDuration.TotalSeconds * SampleRate) * sizeof(short);
         _stopTimeout = stopTimeout ?? DefaultStopTimeout;
+        _stallTimeout = stallTimeout ?? DefaultStallTimeout;
+        _stallTimer = new Timer(_ => OnStalled());
     }
 
     public Task<CaptureEndReason> Ended => _ended.Task;
@@ -80,6 +94,7 @@ public sealed class CaptureDeviceRecorder : IAudioRecorder
         lock (_sync)
         {
             _stopRequested = true;
+            StopWatchingForStall();
             device = _device;
         }
 
@@ -117,9 +132,12 @@ public sealed class CaptureDeviceRecorder : IAudioRecorder
         lock (_sync)
         {
             _stopRequested = true;
+            StopWatchingForStall();
             device = _device;
             _device = null;
         }
+
+        await _stallTimer.DisposeAsync().ConfigureAwait(false);
 
         if (device is null)
             return;
@@ -167,6 +185,9 @@ public sealed class CaptureDeviceRecorder : IAudioRecorder
                 reachedLimit = _pcm.Length >= _maxBytes;
                 _limitReached = reachedLimit;
             }
+
+            if (!_finished)
+                _stallTimer.Change(_stallTimeout, Timeout.InfiniteTimeSpan);
         }
 
         _inputLevel = PeakLevel(pcm);
@@ -195,11 +216,34 @@ public sealed class CaptureDeviceRecorder : IAudioRecorder
         {
             _captureFailure ??= failure;
             limitReached = _limitReached;
+            StopWatchingForStall();
         }
 
         _inputLevel = 0;
         _captureStopped.TrySetResult();
         ReportEnd(limitReached ? CaptureEndReason.MaxDurationReached : CaptureEndReason.DeviceLost);
+    }
+
+    private void OnStalled()
+    {
+        lock (_sync)
+        {
+            if (_finished)
+                return;
+        }
+
+        _inputLevel = 0;
+        ReportEnd(CaptureEndReason.DeviceLost);
+    }
+
+    /// <summary>After this, late audio no longer restarts the timer. The caller holds _sync.</summary>
+    private void StopWatchingForStall()
+    {
+        if (_finished)
+            return;
+
+        _finished = true;
+        _stallTimer.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
     }
 
     /// <summary>Reports that capture ended by itself. A stop the caller asked for is not reported.</summary>

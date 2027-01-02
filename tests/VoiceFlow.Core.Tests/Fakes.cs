@@ -19,14 +19,21 @@ internal sealed class FakeEngine : IVoiceRecognitionEngine
     public IReadOnlyList<string> SupportedLanguages => ["ja-JP", "en-US"];
     public Func<CancellationToken, Task<string>> OnStop { get; init; } = _ => Task.FromResult("結果");
     public Exception? StartFailure { get; init; }
+
+    /// <summary>Start does not finish before this does.</summary>
+    public Task StartGate { get; init; } = Task.CompletedTask;
+    public TaskCompletionSource StartEntered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     public bool Disposed { get; private set; }
     public TaskCompletionSource StopEntered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public Task<CaptureEndReason> CaptureEnded => _captureEnded.Task;
     public float InputLevel { get; set; }
 
-    public Task StartAsync(string language, IReadOnlyList<string>? vocabulary, CancellationToken cancellationToken) =>
-        StartFailure is null ? Task.CompletedTask : Task.FromException(StartFailure);
+    public Task StartAsync(string language, IReadOnlyList<string>? vocabulary, CancellationToken cancellationToken)
+    {
+        StartEntered.TrySetResult();
+        return StartFailure is null ? StartGate : Task.FromException(StartFailure);
+    }
 
     public Task<string> StopAsync(CancellationToken cancellationToken)
     {

@@ -11,7 +11,7 @@ public class WhisperRecognitionEngineTests
     {
         // The model file is deliberately invalid: transcribing with it would throw.
         // No probe is passed, so the Whisper library that ships with the tests is loaded here as well.
-        var model = Path.GetTempFileName();
+        var model = CreateUnusableModel();
         try
         {
             var recorder = new FakeRecorder(new float[32000]);
@@ -55,7 +55,7 @@ public class WhisperRecognitionEngineTests
     [Fact]
     public async Task Native_library_that_cannot_be_loaded_is_reported_before_recording()
     {
-        var model = Path.GetTempFileName();
+        var model = CreateUnusableModel();
         try
         {
             await using var engine = new WhisperRecognitionEngine(
@@ -79,7 +79,7 @@ public class WhisperRecognitionEngineTests
     [Fact]
     public async Task Native_library_is_probed_before_every_recording()
     {
-        var model = Path.GetTempFileName();
+        var model = CreateUnusableModel();
         try
         {
             var probes = 0;
@@ -102,7 +102,7 @@ public class WhisperRecognitionEngineTests
     [Fact]
     public async Task Model_that_cannot_be_loaded_does_not_fail_a_recording_without_speech()
     {
-        var model = Path.GetTempFileName();
+        var model = CreateUnusableModel();
 
         // The model disappears once recording has begun, so loading it in the background fails.
         var recorder = new FakeRecorder(TestSignals.Noise(2, 0.001, seed: 24)) { OnStart = () => File.Delete(model) };
@@ -125,7 +125,7 @@ public class WhisperRecognitionEngineTests
     public async Task Model_that_cannot_be_loaded_is_reported_when_there_is_speech(bool modelDisappears)
     {
         // Either the file vanishes while recording, or it stays and is not a model at all.
-        var model = Path.GetTempFileName();
+        var model = CreateUnusableModel();
         try
         {
             var speech = TestSignals.Noise(3, 0.001, seed: 25).WithSpeechLikeSound(atSeconds: 1, seconds: 1, rms: 0.05);
@@ -161,7 +161,7 @@ public class WhisperRecognitionEngineTests
     [Fact]
     public async Task Capture_end_and_input_level_come_from_the_recorder()
     {
-        var model = Path.GetTempFileName();
+        var model = CreateUnusableModel();
         try
         {
             var recorder = new FakeRecorder(new float[16000]) { InputLevel = 0.25f };
@@ -273,13 +273,73 @@ public class WhisperRecognitionEngineTests
     /// </summary>
     private static async Task<string> TranscribeWithUnusableModelAsync(float[] samples)
     {
-        var model = Path.GetTempFileName();
+        var model = CreateUnusableModel();
         try
         {
             var recorder = new FakeRecorder(samples);
             await using var engine = new WhisperRecognitionEngine(model, () => recorder, runtimeProbe: () => { });
             await engine.StartAsync("ja-JP", null, default);
             return await engine.StopAsync(default).WaitAsync(Limit);
+        }
+        finally
+        {
+            File.Delete(model);
+        }
+    }
+
+    /// <summary>A file that begins like a model, so that recording starts, but holds nothing that can be loaded.</summary>
+    internal static string CreateUnusableModel()
+    {
+        var path = Path.GetTempFileName();
+        var content = new byte[1024 * 1024];
+        "lmgg"u8.CopyTo(content);
+        File.WriteAllBytes(path, content);
+        return path;
+    }
+
+    [Fact]
+    public async Task Model_of_another_size_than_expected_is_reported_before_recording()
+    {
+        var model = CreateUnusableModel();
+        try
+        {
+            await using var engine = new WhisperRecognitionEngine(
+                model,
+                () => throw new Exception("must not record"),
+                runtimeProbe: () => { },
+                expectedModelSize: new FileInfo(model).Length + 1);
+
+            var failure = await Assert.ThrowsAsync<VoiceFlowRecognitionException>(
+                () => engine.StartAsync("ja-JP", null, default));
+
+            Assert.Equal(VoiceFlowErrorReason.ModelInvalid, failure.Reason);
+        }
+        finally
+        {
+            File.Delete(model);
+        }
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("lmg")]
+    [InlineData("<html>")]
+    [InlineData("lmgg and then cut off")]
+    public async Task Damaged_model_is_reported_before_recording(string content)
+    {
+        var model = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(model, content);
+            await using var engine = new WhisperRecognitionEngine(
+                model,
+                () => throw new Exception("must not record"),
+                runtimeProbe: () => { });
+
+            var failure = await Assert.ThrowsAsync<VoiceFlowRecognitionException>(
+                () => engine.StartAsync("ja-JP", null, default));
+
+            Assert.Equal(VoiceFlowErrorReason.ModelInvalid, failure.Reason);
         }
         finally
         {

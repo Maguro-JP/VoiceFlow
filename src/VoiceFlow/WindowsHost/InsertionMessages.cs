@@ -27,6 +27,8 @@ internal static class InsertionMessages
     internal const string ClipboardChanged = "クリップボードが変更されたため、挿入を中止しました。";
     internal const string SendFailed = "貼り付けを送信できませんでした。";
     internal const string InsertionRefused = "入力欄に挿入できませんでした。";
+    internal const string TooLong = "入力欄の文字数の上限を超えるため、挿入しませんでした。";
+    internal const string InsertedIncompletely = "文章の一部が入力欄に入らなかった可能性があります。入力欄を確認してください。";
     internal const string NoResponse = "入力欄から応答がありません。文章が入ったか確認してください。";
     internal const string Busy = "前の挿入を処理中です。少し待ってからもう一度お試しください。";
     internal const string WrongThread = "挿入を実行できませんでした。";

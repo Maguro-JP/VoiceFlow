@@ -43,7 +43,12 @@ public static class VoiceFlowEngineFactory
         Func<IAudioRecorder> recorderFactory = devAudioFile is null
             ? () => new MicrophoneRecorder()
             : () => new WaveFileAudioRecorder(devAudioFile);
-        return new WhisperRecognitionEngine(selection.ModelPath, recorderFactory, selection.WhisperRuntimeSupported);
+        // A model chosen through the environment variable may be of any size.
+        long? expectedSize = Environment.GetEnvironmentVariable(ModelPathVariable) is null
+            ? WhisperModelManager.SmallModelSize
+            : null;
+        return new WhisperRecognitionEngine(
+            selection.ModelPath, recorderFactory, selection.WhisperRuntimeSupported, expectedModelSize: expectedSize);
     }
 
     /// <summary>Makes the choice once for both public methods, so that they cannot disagree.</summary>

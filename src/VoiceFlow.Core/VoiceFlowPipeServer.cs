@@ -17,6 +17,8 @@ public sealed class VoiceFlowPipeServer
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private const int MaxConnections = 4;
+    private const int MaxRequestLength = 64 * 1024;
+    private static readonly TimeSpan ListenerRetryDelay = TimeSpan.FromSeconds(5);
     private readonly string _pipeName;
     private readonly SemaphoreSlim _connectionSlots = new(MaxConnections, MaxConnections);
     private readonly ConcurrentDictionary<Task, byte> _connections = new();
@@ -31,6 +33,12 @@ public sealed class VoiceFlowPipeServer
         _recognitionService = recognitionService;
         _pipeName = pipeName;
     }
+
+    /// <summary>
+    /// Raised on a worker thread when the pipe cannot be opened, for example because another signed-in user
+    /// runs VoiceFlow. The server keeps trying; a continuing problem is reported once.
+    /// </summary>
+    public event Action<Exception>? ListenerFailed;
 
     public void Start()
     {
@@ -66,7 +74,7 @@ public sealed class VoiceFlowPipeServer
 
     private async Task RunAsync(CancellationToken cancellationToken)
     {
-        var listener = CreateListener();
+        var listener = await OpenListenerAsync(cancellationToken);
         try
         {
             while (true)
@@ -79,7 +87,7 @@ public sealed class VoiceFlowPipeServer
                 {
                     // The client vanished while connecting. Replace the instance and keep listening.
                     await listener.DisposeAsync();
-                    listener = CreateListener();
+                    listener = await OpenListenerAsync(cancellationToken);
                     continue;
                 }
 
@@ -88,18 +96,40 @@ public sealed class VoiceFlowPipeServer
                 // Open the next instance before serving this one. If no instance existed in between,
                 // clients that are already waiting to connect would be dropped.
                 var connected = listener;
-                listener = CreateListener();
+                var next = OpenListenerAsync(cancellationToken);
 
                 // Serve clients side by side so polling and cancelling work during a long transcription.
                 var connection = ServeAsync(connected, cancellationToken);
                 _connections.TryAdd(connection, 0);
                 _ = connection.ContinueWith(
                     finished => _connections.TryRemove(finished, out _), TaskScheduler.Default);
+                listener = await next;
             }
         }
         finally
         {
             await listener.DisposeAsync();
+        }
+    }
+
+    /// <summary>Creates the next pipe instance, at once in the normal case, and otherwise as soon as that is possible.</summary>
+    private async Task<NamedPipeServerStream> OpenListenerAsync(CancellationToken cancellationToken)
+    {
+        var reported = false;
+        while (true)
+        {
+            try
+            {
+                return CreateListener();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                if (!reported)
+                    ListenerFailed?.Invoke(ex);
+                reported = true;
+            }
+
+            await Task.Delay(ListenerRetryDelay, cancellationToken);
         }
     }
 
@@ -141,14 +171,14 @@ public sealed class VoiceFlowPipeServer
         string? line;
         try
         {
-            line = await reader.ReadLineAsync(requestTimeout.Token);
+            line = await ReadRequestLineAsync(reader, requestTimeout.Token);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             return; // A local client connected but did not complete a request.
         }
 
-        if (string.IsNullOrWhiteSpace(line) || line.Length > 64 * 1024)
+        if (string.IsNullOrWhiteSpace(line))
             return;
 
         VoiceFlowRequest? request;
@@ -166,7 +196,52 @@ public sealed class VoiceFlowPipeServer
 
         var response = await HandleRequestAsync(request, recognitionService, cancellationToken);
         var json = JsonSerializer.Serialize(response, JsonOptions);
-        await writer.WriteLineAsync(json.AsMemory(), cancellationToken);
+        try
+        {
+            await writer.WriteLineAsync(json.AsMemory(), cancellationToken);
+        }
+        catch (Exception) when (request.Command == VoiceFlowCommands.StartTranscription && response.SessionId is not null)
+        {
+            // The client gave up while the microphone was being opened. It never learned the session ID, so
+            // nobody else could end this recording.
+            await CancelQuietlyAsync(recognitionService, response.SessionId);
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Reads one line. Returns null when the client closes its end first or sends more than any valid request
+    /// holds, so that a faulty client cannot make the app keep an endless line in memory.
+    /// </summary>
+    private static async Task<string?> ReadRequestLineAsync(StreamReader reader, CancellationToken cancellationToken)
+    {
+        var line = new StringBuilder();
+        var buffer = new char[1024];
+        while (true)
+        {
+            var count = await reader.ReadAsync(buffer, cancellationToken);
+            if (count == 0)
+                return null;
+
+            var end = Array.IndexOf(buffer, '\n', 0, count);
+            line.Append(buffer, 0, end < 0 ? count : end);
+            if (line.Length > MaxRequestLength)
+                return null;
+            if (end >= 0)
+                return line.ToString();
+        }
+    }
+
+    private static async Task CancelQuietlyAsync(VoiceFlowRecognitionService service, string sessionId)
+    {
+        try
+        {
+            await service.CancelAsync(sessionId, CancellationToken.None);
+        }
+        catch (KeyNotFoundException)
+        {
+            // The session ended at the same moment.
+        }
     }
 
     private static async Task<VoiceFlowResponse> HandleRequestAsync(VoiceFlowRequest request, VoiceFlowRecognitionService recognitionService, CancellationToken cancellationToken)
@@ -213,7 +288,8 @@ public sealed class VoiceFlowPipeServer
             var session = await service.StartAsync(
                 request.Language ?? "ja-JP",
                 request.Vocabulary,
-                cancellationToken);
+                cancellationToken,
+                SessionOrigin.Sdk);
             if (request.ClientProcessId is { } processId)
                 _ = CancelWhenClientExitsAsync(processId, session, service);
             return new VoiceFlowResponse(
@@ -252,14 +328,7 @@ public sealed class VoiceFlowPipeServer
             return; // The session ended normally, or the client may not be observed (for example, it is elevated).
         }
 
-        try
-        {
-            await service.CancelAsync(session.SessionId, CancellationToken.None);
-        }
-        catch (KeyNotFoundException)
-        {
-            // The session ended at the same moment.
-        }
+        await CancelQuietlyAsync(service, session.SessionId);
     }
 
     private static VoiceFlowResponse GetTranscriptionResult(VoiceFlowRequest request, VoiceFlowRecognitionService service)

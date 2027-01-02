@@ -15,7 +15,8 @@ public sealed record WhisperModelDownloadProgress(long BytesReceived, long Total
 /// </summary>
 public sealed class WhisperModelManager
 {
-    private const long SmallModelSize = 487601967;
+    /// <summary>Size in bytes of the model that <see cref="DownloadSmallModelAsync"/> installs.</summary>
+    public const long SmallModelSize = 487601967;
     private const string SmallModelSha256 = "1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b";
     private const string SmallModelUrl =
         "https://huggingface.co/ggerganov/whisper.cpp/resolve/0b364b566045a405be7225ee1e415a073e04da77/ggml-small.bin";

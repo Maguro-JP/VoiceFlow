@@ -70,18 +70,15 @@ public partial class MainWindow : Window
     {
         var engine = VoiceFlowEngineFactory.Inspect();
         var modelWouldHelp = engine is { ModelFileFound: false, WhisperRuntimeSupported: true };
-        var usesWhisper = engine.Kind == EngineKind.Whisper;
-        EngineText.Text = usesWhisper ? "音声認識: Whisper" : "音声認識: Windows 音声認識";
-        SetupButton.Visibility = modelWouldHelp ? Visibility.Visible : Visibility.Collapsed;
+        EngineText.Text = engine.Kind == EngineKind.Whisper ? "音声認識: Whisper" : "音声認識: Windows 音声認識";
+        SettingsButton.Background = modelWouldHelp ? MicButton.Background : System.Windows.Media.Brushes.Transparent;
 
         // A dictation in progress owns the status line.
         if (_current is not null)
             return;
 
         StatusText.Text = modelWouldHelp
-            ? usesWhisper
-                ? "高精度の音声モデルが未導入です（約488MB）"
-                : "高精度の音声モデルが未導入です（約488MB）。導入するまでは Windows 音声認識を使います。"
+            ? "高精度の音声モデルが未導入です。右下の「設定」から導入できます（約488MB）。"
             : "音声入力の準備ができています";
     }
 

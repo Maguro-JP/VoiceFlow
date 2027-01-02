@@ -85,6 +85,35 @@ public static class ClipboardBackupPolicy
     }
 
     /// <summary>
+    /// Tells whether the part of the clipboard the user most likely cares about was saved. When it was not,
+    /// the clipboard must not be borrowed: losing it would be worse than not inserting.
+    /// <para>
+    /// Text and file lists always count. A picture counts when there is no text next to it. Spreadsheets add a
+    /// picture of the copied cells to the text, while a picture copied in a browser comes with HTML only.
+    /// </para>
+    /// </summary>
+    public static bool SavesMainContent(IEnumerable<string> formatsOnClipboard, IEnumerable<string> savedFormats)
+    {
+        ArgumentNullException.ThrowIfNull(formatsOnClipboard);
+        ArgumentNullException.ThrowIfNull(savedFormats);
+
+        var present = new HashSet<string>(formatsOnClipboard, StringComparer.OrdinalIgnoreCase);
+        var saved = new HashSet<string>(savedFormats, StringComparer.OrdinalIgnoreCase);
+        if (saved.Count == 0)
+            return false;
+
+        var hasText = present.Contains(UnicodeTextFormat);
+        if (hasText && !saved.Contains(UnicodeTextFormat))
+            return false;
+        if (present.Contains(FileDropFormat) && !saved.Contains(FileDropFormat))
+            return false;
+
+        var hasPicture = present.Contains(PngFormat) || present.Contains(BitmapFormat);
+        var savedPicture = saved.Contains(PngFormat) || saved.Contains(BitmapFormat);
+        return hasText || !hasPicture || savedPicture;
+    }
+
+    /// <summary>
     /// Prepares HTML clipboard text for saving. The text is stored as UTF-8 and read up to the end of its
     /// memory block, which can be a few bytes longer than the text, so everything from the first zero
     /// character on is dropped.

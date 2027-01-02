@@ -32,7 +32,7 @@ internal sealed class ClipboardSnapshot
     /// Copies the current clipboard content.
     /// </summary>
     /// <returns>
-    /// <see langword="null"/> when the clipboard holds something but none of it could be saved. The caller
+    /// <see langword="null"/> when the clipboard holds something and its main content could not be saved. The caller
     /// must then leave the clipboard alone, because overwriting it would destroy the user's data.
     /// </returns>
     public static ClipboardSnapshot? TryCapture()
@@ -101,7 +101,7 @@ internal sealed class ClipboardSnapshot
                 }
             }
 
-            if (items.Count == 0)
+            if (!ClipboardBackupPolicy.SavesMainContent(formats, items.Select(item => item.Key)))
                 return null;
 
             var isPartial = !ClipboardBackupPolicy.CoversEverything(formats, items.Select(item => item.Key));
@@ -145,7 +145,7 @@ internal sealed class ClipboardSnapshot
         }
     }
 
-    // A format that is listed but cannot be read is simply not saved. Each value comes back as a copy of
+    // A format that is listed but cannot be read is not saved; whether that matters is decided at the end. Each value comes back as a copy of
     // its own (a string, a string array or a memory stream), independent of the clipboard.
     private static object? Read(IDataObject source, string[] formats, string format)
     {

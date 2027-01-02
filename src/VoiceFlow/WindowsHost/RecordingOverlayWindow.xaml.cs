@@ -28,12 +28,9 @@ public partial class RecordingOverlayWindow : Window
         InitializeComponent();
         SourceInitialized += (_, _) => ApplyNoActivateStyle();
         // The window grows upwards with its text, so that the buttons never end up behind the taskbar.
-        SizeChanged += (_, _) => PositionOnScreen();
-        IsVisibleChanged += (_, _) =>
-        {
-            if (IsVisible)
-                PositionOnScreen();
-        };
+        // Queued, because a window must not be moved while it is still being laid out.
+        SizeChanged += (_, _) => Dispatcher.BeginInvoke(
+            () => PositionOnScreen(new Size(ActualWidth, ActualHeight)), DispatcherPriority.Loaded);
         _autoHide.Tick += (_, _) => HideUnlessInUse();
     }
 
@@ -120,8 +117,13 @@ public partial class RecordingOverlayWindow : Window
         foreach (var button in new UIElement[] { CancelButton, StopButton, ActionButton, CopyButton, CloseButton })
             button.Visibility = buttons.Contains(button) ? Visibility.Visible : Visibility.Collapsed;
 
-        if (!IsVisible)
-            Show();
+        if (IsVisible)
+            return;
+
+        // Placed before it appears, at the size it is about to have, so that it does not jump.
+        RootBorder.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        PositionOnScreen(RootBorder.DesiredSize);
+        Show();
     }
 
     private static void SetOptionalText(System.Windows.Controls.TextBlock block, string? text)
@@ -148,11 +150,11 @@ public partial class RecordingOverlayWindow : Window
         Hide();
     }
 
-    private void PositionOnScreen()
+    private void PositionOnScreen(Size size)
     {
         var workArea = SystemParameters.WorkArea;
-        Left = Math.Max(workArea.Left + 12, workArea.Right - ActualWidth - 24);
-        Top = Math.Max(workArea.Top + 12, workArea.Bottom - ActualHeight - 24);
+        Left = Math.Max(workArea.Left + 12, workArea.Right - size.Width - 24);
+        Top = Math.Max(workArea.Top + 12, workArea.Bottom - size.Height - 24);
     }
 
     private void ApplyNoActivateStyle()

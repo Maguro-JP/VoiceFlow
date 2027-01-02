@@ -54,6 +54,7 @@ public partial class App : Application
     {
         RecognitionService = new VoiceFlowRecognitionService(VoiceFlowEngineFactory.CreateDefault);
         _pipeServer = new VoiceFlowPipeServer(RecognitionService);
+        _pipeServer.ListenerFailed += ErrorLog.Write;
         _pipeServer.Start();
 
         var mainWindow = new MainWindow();
@@ -67,6 +68,9 @@ public partial class App : Application
         mainWindow.ShowShortcut(shortcut);
 
         _trayService = new VoiceFlowTrayService(mainWindow, shortcut);
+        RecognitionService.ActiveSessionChanged += (_, _) => Dispatcher.BeginInvoke(
+            () => _trayService?.ShowSdkSession(RecognitionService.ActiveSession is { Origin: SessionOrigin.Sdk }));
+        _trayService.StopSdkSessionRequested += async (_, _) => await StopSdkSessionAsync(RecognitionService);
         _trayService.ExitRequested += async (_, _) => await ExitAsync();
         mainWindow.HiddenToTray += (_, _) => _trayService?.Notify(
             "VoiceFlow は通知領域で動作中です", "終了するには、通知領域のアイコンを右クリックして「終了」を選びます。");
@@ -96,6 +100,22 @@ public partial class App : Application
             ("model", engine.ModelFileFound ? "found" : "missing"));
     }
 
+    /// <summary>Discards a recording that another application started through the SDK.</summary>
+    private static async Task StopSdkSessionAsync(VoiceFlowRecognitionService service)
+    {
+        if (service.ActiveSession is not { Origin: SessionOrigin.Sdk } session)
+            return;
+
+        try
+        {
+            await service.CancelAsync(session.SessionId, CancellationToken.None);
+        }
+        catch (KeyNotFoundException)
+        {
+            // The other application ended it first.
+        }
+    }
+
     /// <summary>Ends the app after a clipboard restore that is still due.</summary>
     private async Task ExitAsync()
     {
@@ -104,7 +124,7 @@ public partial class App : Application
 
         _exitRequested = true;
         var deadline = DateTime.UtcNow + ClipboardRestoreLimit;
-        while (MainWindow is MainWindow { IsClipboardRestorePending: true } && DateTime.UtcNow < deadline)
+        while (TextInsertionService.IsClipboardBorrowed && DateTime.UtcNow < deadline)
             await Task.Delay(50);
 
         IsExiting = true;
@@ -145,8 +165,11 @@ public partial class App : Application
         IsExiting = true;
 
         // Every step runs whatever happened to the ones before it, so that the process always ends.
+        Attempt(TextInsertionService.RestoreClipboardNow);
         Attempt(() => _trayService?.Dispose());
         Attempt(() => _hotKeyService?.Dispose());
+        // From here on a new VoiceFlow may start: it must not hand its request to one that is about to end.
+        Attempt(() => _singleInstance?.Dispose());
         // Run off the UI thread: it is blocked here, so nothing awaited may need to return to it.
         Attempt(() => Task.Run(async () =>
         {
@@ -155,7 +178,6 @@ public partial class App : Application
             if (_pipeServer is not null)
                 await _pipeServer.StopAsync();
         }).Wait(ShutdownLimit));
-        Attempt(() => _singleInstance?.Dispose());
         base.OnExit(e);
     }
 

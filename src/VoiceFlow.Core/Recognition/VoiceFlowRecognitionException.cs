@@ -12,6 +12,9 @@ public enum VoiceFlowErrorReason
     /// <summary>The native Whisper library could not be loaded.</summary>
     WhisperRuntimeMissing,
 
+    /// <summary>The Whisper model file is damaged, incomplete or not a model.</summary>
+    ModelInvalid,
+
     /// <summary>No microphone could be used.</summary>
     MicrophoneUnavailable,
 }

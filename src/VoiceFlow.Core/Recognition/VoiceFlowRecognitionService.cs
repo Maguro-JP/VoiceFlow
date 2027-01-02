@@ -1,5 +1,15 @@
 namespace VoiceFlow.Recognition;
 
+/// <summary>Who started a session.</summary>
+public enum SessionOrigin
+{
+    /// <summary>The VoiceFlow app itself.</summary>
+    Host,
+
+    /// <summary>Another application, through the SDK.</summary>
+    Sdk,
+}
+
 /// <summary>
 /// Owns the single active recording session shared by the desktop UI and SDK clients.
 /// Engine work always runs on the thread pool so callers on a UI thread never freeze.
@@ -14,6 +24,21 @@ public sealed class VoiceFlowRecognitionService : IAsyncDisposable
     public VoiceFlowRecognitionService(Func<IVoiceRecognitionEngine> engineFactory) =>
         _engineFactory = engineFactory;
 
+    /// <summary>The session that is recording or being transcribed, or null.</summary>
+    public VoiceFlowRecognitionSession? ActiveSession => _activeSession;
+
+    /// <summary>
+    /// Raised on a worker thread whenever <see cref="ActiveSession"/> changes, so that the app can show that the
+    /// microphone is in use. Handlers must return at once and must not call back into the service.
+    /// </summary>
+    public event EventHandler? ActiveSessionChanged;
+
+    private void SetActiveSession(VoiceFlowRecognitionSession? session)
+    {
+        _activeSession = session;
+        ActiveSessionChanged?.Invoke(this, EventArgs.Empty);
+    }
+
     public async Task<string> GetStatusAsync()
     {
         await using var engine = _engineFactory();
@@ -23,11 +48,12 @@ public sealed class VoiceFlowRecognitionService : IAsyncDisposable
     }
 
     public Task<VoiceFlowRecognitionSession> StartAsync(
-        string language, IReadOnlyList<string>? vocabulary, CancellationToken cancellationToken) =>
-        Task.Run(() => StartCoreAsync(language, vocabulary, cancellationToken), cancellationToken);
+        string language, IReadOnlyList<string>? vocabulary, CancellationToken cancellationToken,
+        SessionOrigin origin = SessionOrigin.Host) =>
+        Task.Run(() => StartCoreAsync(language, vocabulary, origin, cancellationToken), cancellationToken);
 
     private async Task<VoiceFlowRecognitionSession> StartCoreAsync(
-        string language, IReadOnlyList<string>? vocabulary, CancellationToken cancellationToken)
+        string language, IReadOnlyList<string>? vocabulary, SessionOrigin origin, CancellationToken cancellationToken)
     {
         if (_activeSession is not null)
             throw new VoiceFlowRecognitionException(
@@ -50,11 +76,11 @@ public sealed class VoiceFlowRecognitionService : IAsyncDisposable
                     $"The selected recognition engine is unavailable or does not support {language}. Check the engine configuration, model files, and installed speech resources.");
             }
 
-            var session = new VoiceFlowRecognitionSession(engine, Guid.NewGuid().ToString("N"), language);
+            var session = new VoiceFlowRecognitionSession(engine, Guid.NewGuid().ToString("N"), language, origin);
             try
             {
                 await session.StartAsync(vocabulary, cancellationToken);
-                _activeSession = session;
+                SetActiveSession(session);
                 return session;
             }
             catch
@@ -81,7 +107,7 @@ public sealed class VoiceFlowRecognitionService : IAsyncDisposable
             // An aborted StopAsync has already cleaned the session up by the time the gate opens.
             if (_activeSession is { } session && session.SessionId == sessionId)
             {
-                _activeSession = null;
+                SetActiveSession(null);
                 await session.DisposeAsync();
             }
         }
@@ -108,7 +134,7 @@ public sealed class VoiceFlowRecognitionService : IAsyncDisposable
             }
             finally
             {
-                _activeSession = null;
+                SetActiveSession(null);
                 await session.DisposeAsync();
             }
         }
@@ -132,7 +158,7 @@ public sealed class VoiceFlowRecognitionService : IAsyncDisposable
         {
             if (_activeSession is { } session)
             {
-                _activeSession = null;
+                SetActiveSession(null);
                 await session.DisposeAsync();
             }
         }

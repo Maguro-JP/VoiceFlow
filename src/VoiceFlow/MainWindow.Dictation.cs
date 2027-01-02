@@ -33,9 +33,6 @@ public partial class MainWindow
     private Dictation? _shownOnOverlay;
     private string _transcript = "";
 
-    /// <summary>Whether the user's own clipboard content still has to be put back after a paste.</summary>
-    public bool IsClipboardRestorePending => _pasted is not null;
-
     private static VoiceFlowRecognitionService Service =>
         ((App)Application.Current).RecognitionService
         ?? throw new InvalidOperationException("The recognition service has not been started.");
@@ -133,9 +130,6 @@ public partial class MainWindow
             dictation.Capture = CaptureTargetAsync(dictation);
         }
 
-        _transcript = "";
-        TranscriptText.Text = "聞き取った文章がここに表示されます。";
-        InsertButton.IsEnabled = false;
         StatusText.Text = "音声入力を開始しています…";
         SetMicButton(recording: false, enabled: false);
 
@@ -155,6 +149,8 @@ public partial class MainWindow
         dictation.Phase = DictationPhase.Recording;
         DevEventLog.Write("recording-started", ("source", dictation.Source.ToString().ToLowerInvariant()));
         StopWhenCaptureEnds(dictation, dictation.Session);
+        if (dictation.WithdrawnWhileStarting)
+            await CancelAsync();
     }
 
     private void ShowListening(Dictation dictation)
@@ -165,6 +161,11 @@ public partial class MainWindow
             { IsCompletedSuccessfully: true } capture => DescribeTarget(capture.Result),
             _ => "入力先を確認しています…"
         };
+
+        // The previous text stays available until here, in case the recording cannot start.
+        _transcript = "";
+        TranscriptText.Text = "聞き取った文章がここに表示されます。";
+        InsertButton.IsEnabled = false;
         _shownOnOverlay = dictation;
         Overlay.ShowListening(target);
         SetMicButton(recording: true, enabled: true);
@@ -244,6 +245,13 @@ public partial class MainWindow
 
     private async Task StopCurrentAsync()
     {
+        if (_current is { Phase: DictationPhase.Starting } starting)
+        {
+            // Nothing can have been recorded yet, so this press takes the first one back.
+            starting.WithdrawnWhileStarting = true;
+            return;
+        }
+
         if (_current is not { Phase: DictationPhase.Recording, Session: { } session } dictation)
             return;
 
@@ -263,9 +271,17 @@ public partial class MainWindow
         {
             Unsubscribe(session);
             if (ex is OperationCanceledException || dictation.CancelRequested)
+            {
                 ShowCancelled();
+            }
             else
-                ShowFailure(dictation, ex, "音声を認識できませんでした。");
+            {
+                // What was recognized before the failure is offered for copying. It is incomplete, so it is not inserted.
+                _transcript = session.GetCurrentText();
+                InsertButton.IsEnabled = _transcript.Length > 0;
+                ShowFailure(dictation, ex, "音声を最後まで認識できませんでした。");
+            }
+
             await FinishAsync(dictation);
             return;
         }
@@ -316,25 +332,41 @@ public partial class MainWindow
         }
 
         Overlay.ShowBusy("入力欄を確認しています…", _transcript);
-        var refusal = await InsertAsync(dictation, await dictation.Capture);
-        if (refusal is not null)
-            CopyInstead(dictation, refusal);
+        await InsertOrCopyAsync(dictation, await dictation.Capture);
     }
 
-    /// <summary>Inserts the transcript when that is safe. Returns null when it was, otherwise the reason for the user.</summary>
-    private async Task<string?> InsertAsync(Dictation dictation, TargetCaptureResult capture)
+    private async Task InsertOrCopyAsync(Dictation dictation, TargetCaptureResult capture)
     {
         if (capture.Target is not { CanSafelyInsert: true } target)
-            return capture.Message;
+        {
+            CopyInstead(dictation, capture.Message);
+            return;
+        }
 
         var revalidation = await ExternalTextTargetCapture.RevalidateAsync(target);
         if (!revalidation.StillFocused)
-            return revalidation.Reason;
+        {
+            CopyInstead(dictation, revalidation.Reason);
+            return;
+        }
 
         var result = await TextInsertionService.InsertAsync(target, _transcript);
         DevEventLog.Write("insert-result", ("status", result.Status), ("method", result.Method));
+        if (result.Status == TextInsertionStatus.ClipboardUnavailable)
+        {
+            // The clipboard holds something that cannot be put back, or somebody has just written to it.
+            // Copying now would destroy exactly what the insertion was called off to protect.
+            StatusText.Text = result.Message;
+            Overlay.ShowResult(
+                result.Message, "「コピー」を押すと、今のクリップボードの内容と置き換わります。", _transcript);
+            return;
+        }
+
         if (!result.Success)
-            return result.Message;
+        {
+            CopyInstead(dictation, result.Message);
+            return;
+        }
 
         StatusText.Text = result.Message;
         if (result.Status == TextInsertionStatus.PasteSent)
@@ -349,8 +381,6 @@ public partial class MainWindow
                 // A recording that ended by itself needs more time to be read about.
                 dictation.EndNotice is null ? HideAfterInsertion : HideAfterPaste);
         }
-
-        return null;
     }
 
     private void CopyInstead(Dictation dictation, string reason)
@@ -403,6 +433,7 @@ public partial class MainWindow
             // StopCurrentAsync notices the request, or the aborted transcription, and restores the window.
             dictation.CancelRequested = true;
             StatusText.Text = "音声入力をキャンセルしています…";
+            Overlay.ShowBusy("キャンセルしています…", "");
             try
             {
                 await Service.CancelAsync(session.SessionId, CancellationToken.None);
@@ -482,9 +513,9 @@ public partial class MainWindow
         var error = UserError.From(exception, whatFailed, VoiceFlowEngineFactory.Inspect());
         DevEventLog.Write("error", ("reason", error.Reason));
         StatusText.Text = error.Message;
-        TranscriptText.Text = "ここに認識した文章が表示されます。";
+        TranscriptText.Text = _transcript.Length > 0 ? _transcript : "ここに認識した文章が表示されます。";
         _shownOnOverlay = dictation;
-        Overlay.ShowError(error.Message, error.ActionLabel, () => OpenHelpFor(error.Action));
+        Overlay.ShowError(error.Message, error.ActionLabel, () => OpenHelpFor(error.Action), _transcript);
     }
 
     private void OpenHelpFor(UserErrorAction action)
@@ -521,7 +552,7 @@ public partial class MainWindow
     // Engine events arrive on worker threads. Never block them on the UI thread, which may be exiting.
     private void OnSessionText(object? sender, RecognitionTextEventArgs e) => Dispatcher.BeginInvoke(() =>
     {
-        if (_current is not { Phase: DictationPhase.Recording or DictationPhase.Transcribing, Session: { } session })
+        if (_current is not { Phase: DictationPhase.Recording or DictationPhase.Transcribing, CancelRequested: false, Session: { } session })
             return;
 
         var text = session.GetCurrentText();

@@ -9,18 +9,23 @@ namespace VoiceFlow.Recognition;
 /// </summary>
 public sealed class SystemSpeechRecognitionEngine : IVoiceRecognitionEngine
 {
+    private static readonly TimeSpan MaxDuration = TimeSpan.FromMinutes(10);
+
     private SpeechRecognitionEngine? _recognizer;
     private readonly List<string> _recognized = [];
     private readonly object _sync = new();
     private TaskCompletionSource<string>? _completion;
     private bool _started;
+    private volatile bool _stopRequested;
+    private Timer? _durationLimit;
+    private string _language = "";
 
     // The level of the recognition in progress. Each recognition writes to its own meter, so a level
     // event that arrives after recognition has ended cannot show up as the current level.
     private volatile InputMeter? _meter;
 
-    // Never completed: the Windows recognizer does not report a microphone that stops delivering audio.
-    private readonly TaskCompletionSource<CaptureEndReason> _captureEnded = new();
+    private readonly TaskCompletionSource<CaptureEndReason> _captureEnded =
+        new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public event EventHandler<RecognitionTextEventArgs>? PartialResult;
     public event EventHandler<RecognitionTextEventArgs>? FinalResult;
@@ -68,7 +73,16 @@ public sealed class SystemSpeechRecognitionEngine : IVoiceRecognitionEngine
                 }
             }
 
-            recognizer.SetInputToDefaultAudioDevice();
+            try
+            {
+                recognizer.SetInputToDefaultAudioDevice();
+            }
+            catch (InvalidOperationException ex)
+            {
+                throw new VoiceFlowRecognitionException(
+                    VoiceFlowErrorReason.MicrophoneUnavailable, $"The microphone could not be opened ({ex.Message}).", ex);
+            }
+
             var completion = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
             lock (_sync)
                 _recognized.Clear();
@@ -95,24 +109,26 @@ public sealed class SystemSpeechRecognitionEngine : IVoiceRecognitionEngine
                     Error?.Invoke(this, new RecognitionErrorEventArgs("recognition_failed", e.Error.Message));
                     completion.TrySetException(e.Error);
                 }
-                else if (e.Cancelled)
-                {
-                    completion.TrySetCanceled();
-                }
                 else
                 {
-                    string text;
-                    lock (_sync)
-                        text = TranscriptText.Join(language, _recognized);
-                    completion.TrySetResult(text);
+                    // e.Cancelled says nothing about what the user wants: Windows sets it after an ordinary
+                    // RecognizeAsyncStop too. A dictation the user cancels never asks for this result.
+                    completion.TrySetResult(RecognizedText());
                 }
+
+                if (!_stopRequested)
+                    _captureEnded.TrySetResult(CaptureEndReason.DeviceLost);
             };
 
             _recognizer = recognizer;
             _completion = completion;
             _meter = meter;
+            _language = language;
             _started = true;
             recognizer.RecognizeAsync(RecognizeMode.Multiple);
+            _durationLimit = new Timer(
+                _ => _captureEnded.TrySetResult(CaptureEndReason.MaxDurationReached),
+                null, MaxDuration, Timeout.InfiniteTimeSpan);
             return Task.CompletedTask;
         }
         catch
@@ -133,10 +149,16 @@ public sealed class SystemSpeechRecognitionEngine : IVoiceRecognitionEngine
         if (recognizer is null || completion is null)
             return string.Empty;
 
+        _stopRequested = true;
         try
         {
             recognizer.RecognizeAsyncStop();
             return await completion.Task.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException && RecognizedText().Length > 0)
+        {
+            // What was recognized before the failure is still worth having.
+            return RecognizedText();
         }
         finally
         {
@@ -144,10 +166,18 @@ public sealed class SystemSpeechRecognitionEngine : IVoiceRecognitionEngine
         }
     }
 
+    private string RecognizedText()
+    {
+        lock (_sync)
+            return TranscriptText.Join(_language, _recognized);
+    }
+
     private async Task CancelAndDisposeAsync(
         SpeechRecognitionEngine recognizer,
         TaskCompletionSource<string> completion)
     {
+        _stopRequested = true;
+        _durationLimit?.Dispose();
         try
         {
             if (!completion.Task.IsCompleted)

@@ -102,4 +102,16 @@ public class InsertionClipboardBackupTests
 
     private static string[] Split(string formats) =>
         formats.Split(',', StringSplitOptions.RemoveEmptyEntries);
+
+    [Theory]
+    [InlineData("UnicodeText,HTML Format", "UnicodeText", true)]
+    [InlineData("UnicodeText,HTML Format", "HTML Format", false)]
+    [InlineData("UnicodeText,DeviceIndependentBitmap", "UnicodeText", true)]
+    [InlineData("HTML Format,DeviceIndependentBitmap", "HTML Format", false)]
+    [InlineData("HTML Format,DeviceIndependentBitmap,PNG", "HTML Format,PNG", true)]
+    [InlineData("FileDrop,UnicodeText", "UnicodeText", false)]
+    [InlineData("HTML Format", "HTML Format", true)]
+    [InlineData("Biff12", "", false)]
+    public void The_clipboard_is_borrowed_only_when_its_main_content_was_saved(string present, string saved, bool expected) =>
+        Assert.Equal(expected, ClipboardBackupPolicy.SavesMainContent(Split(present), Split(saved)));
 }

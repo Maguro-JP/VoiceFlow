@@ -33,9 +33,17 @@ internal static class InsertionNativeMethods
 
     private const uint EmReplaceSel = 0x00C2;
     private const uint EmGetPasswordChar = 0x00D2;
+    private const uint EmGetSel = 0x00B0;
+    private const uint EmGetLimitText = 0x00D5;
+    private const uint WmGetTextLength = 0x000E;
+
+    // Asks a standard control for its kind (OBJID_QUERYCLASSNAMEIDX). Other windows answer 0.
+    private const uint WmGetObject = 0x003D;
+    private const int ObjectIdQueryClassName = unchecked((int)0xFFFFFFF4);
+    private const int ClassIndexEdit = 0x10004;
     private const uint SmtoAbortIfHung = 0x0002;
     private const uint ReplaceSelectionTimeoutMilliseconds = 2000;
-    private const uint PasswordCharTimeoutMilliseconds = 300;
+    private const uint EditQueryTimeoutMilliseconds = 300;
 
     private const int ErrorAccessDenied = 5;
     private const int ErrorInvalidWindowHandle = 1400;
@@ -112,6 +120,11 @@ internal static class InsertionNativeMethods
     /// </summary>
     internal static string? GetRealWindowClassName(nint window)
     {
+        // An application with visual styles gets its controls from a newer library, and for those the system
+        // names only the application's own class. The control itself still tells accessibility tools what it is.
+        if (QueryEdit(window, WmGetObject, ObjectIdQueryClassName) == ClassIndexEdit)
+            return "Edit";
+
         var buffer = new char[MaxClassNameLength];
         var length = RealGetWindowClass(window, buffer, (uint)buffer.Length);
         return length > 0 ? new string(buffer, 0, (int)length) : null;
@@ -132,10 +145,26 @@ internal static class InsertionNativeMethods
     /// itself; anything else means it is a password box. Nothing about the text is read.
     /// </summary>
     /// <returns><see langword="null"/> when the control did not answer in time.</returns>
-    internal static int? GetPasswordChar(nint editWindow)
+    internal static int? GetPasswordChar(nint editWindow) => QueryEdit(editWindow, EmGetPasswordChar);
+
+    /// <summary>Asks an edit control how much text it holds, has selected and accepts. The text itself is not read.</summary>
+    internal static EditTextState GetEditTextState(nint editWindow)
+    {
+        // The answer packs the start and the end of the selection into 16 bits each, and is -1 when one of
+        // them does not fit.
+        int? selected = QueryEdit(editWindow, EmGetSel) is int packed && packed != -1
+            ? ((packed >> 16) & 0xFFFF) - (packed & 0xFFFF)
+            : null;
+        return new EditTextState(GetTextLength(editWindow), selected, QueryEdit(editWindow, EmGetLimitText));
+    }
+
+    /// <summary>Number of characters in a control, or <see langword="null"/> when it did not answer in time.</summary>
+    internal static int? GetTextLength(nint window) => QueryEdit(window, WmGetTextLength);
+
+    private static int? QueryEdit(nint editWindow, uint message, nint parameter = 0)
     {
         var delivered = SendMessageTimeout(
-            editWindow, EmGetPasswordChar, 0, 0, SmtoAbortIfHung, PasswordCharTimeoutMilliseconds, out var result);
+            editWindow, message, 0, parameter, SmtoAbortIfHung, EditQueryTimeoutMilliseconds, out var result);
         return delivered != 0 ? unchecked((int)(uint)result) : null;
     }
 

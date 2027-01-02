@@ -23,6 +23,9 @@ internal sealed record UserError(string Reason, string Message, UserErrorAction 
     internal const string MicrophonePrivacyUri = "ms-settings:privacy-microphone";
     internal const string RuntimeDownloadUri = "https://aka.ms/vc14/vc_redist.x64.exe";
 
+    // The exception's own text is English and technical. It is in the error log.
+    private const string TryAgain = "もう一度お試しください。続く場合は VoiceFlow を起動し直してください。";
+
     internal string? ActionLabel => Action switch
     {
         UserErrorAction.OpenSettings => "設定を開く",
@@ -38,17 +41,21 @@ internal sealed record UserError(string Reason, string Message, UserErrorAction 
     internal static UserError From(Exception exception, string whatFailed, EngineSelection engine)
     {
         if (exception is not VoiceFlowRecognitionException { Reason: var reason })
-            return new("Other", $"{whatFailed}\n{exception.Message}");
+            return new("Other", $"{whatFailed}{TryAgain}");
 
         return reason switch
         {
             VoiceFlowErrorReason.SessionBusy => new(
-                reason.ToString(), "ほかのアプリが音声入力を使用中です。終わってからもう一度お試しください。"),
+                reason.ToString(), "ほかのアプリが音声入力を使用中です。終わるのを待つか、通知領域の VoiceFlow のメニューから止めてください。"),
             VoiceFlowErrorReason.EngineUnavailable when engine is { ModelFileFound: false, WhisperRuntimeSupported: true } => new(
                 reason.ToString(), "音声モデルが未導入です。設定からダウンロードしてください（約488MB）。", UserErrorAction.OpenSettings),
             VoiceFlowErrorReason.EngineUnavailable => new(
                 reason.ToString(),
                 "日本語を認識できる音声認識が見つかりません。設定で必要な環境を確認してください。",
+                UserErrorAction.OpenSettings),
+            VoiceFlowErrorReason.ModelInvalid => new(
+                reason.ToString(),
+                "音声モデルのファイルが壊れているか、対応していないものです。設定からダウンロードし直してください。",
                 UserErrorAction.OpenSettings),
             VoiceFlowErrorReason.WhisperRuntimeMissing => new(
                 reason.ToString(),
@@ -58,7 +65,7 @@ internal sealed record UserError(string Reason, string Message, UserErrorAction 
                 reason.ToString(),
                 "マイクを使えません。マイクの接続と、設定 > プライバシーとセキュリティ > マイク でデスクトップ アプリの利用が許可されているかを確認してください。",
                 UserErrorAction.OpenMicrophonePrivacy),
-            _ => new(reason.ToString(), $"{whatFailed}\n{exception.Message}")
+            _ => new(reason.ToString(), $"{whatFailed}{TryAgain}")
         };
     }
 }

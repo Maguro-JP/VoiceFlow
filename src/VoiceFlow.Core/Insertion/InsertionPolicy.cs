@@ -125,6 +125,11 @@ public static class InsertionPolicy
             if (editReason != InsertionBlockReason.None)
                 return Blocked(editReason);
 
+            // The accessibility tree calls the field read-only although its window does not. An application
+            // can guard a field in its own way, and two facts that disagree never lead to an insertion.
+            if (facts.ValueIsReadOnly == true)
+                return Blocked(InsertionBlockReason.ReadOnly);
+
             if (elementWindow == focusWindow)
                 return (InsertionMethod.ReplaceSelection, InsertionBlockReason.None);
         }
@@ -166,6 +171,41 @@ public static class InsertionPolicy
             return InsertionBlockReason.IdentityUncertain;
 
         return (style & EditStyleReadOnly) != 0 ? InsertionBlockReason.ReadOnly : InsertionBlockReason.None;
+    }
+
+    /// <summary>
+    /// Tells whether a text fits into a classic edit control. Such a control silently cuts off what exceeds its
+    /// limit, so this is checked before the text is sent. Values that could not be read do not count against it;
+    /// <see cref="WasInsertedCompletely"/> still looks at the result.
+    /// </summary>
+    /// <param name="before">The control's state before the insertion.</param>
+    /// <param name="insertedLength">Number of characters to insert.</param>
+    public static bool FitsIntoEdit(EditTextState before, int insertedLength) =>
+        before is not { Length: int length, SelectedLength: int selected, Limit: int limit }
+        || limit <= 0
+        || (long)length - selected + insertedLength <= limit;
+
+    /// <summary>
+    /// Tells whether an edit control took the whole text, judging by how much its content grew. Only a shortfall
+    /// counts: controls may add characters of their own, such as the second half of a line break.
+    /// </summary>
+    /// <param name="before">The control's state before the insertion.</param>
+    /// <param name="lengthAfter">Number of characters in the control afterwards.</param>
+    /// <param name="insertedLength">Number of characters that were sent.</param>
+    /// <param name="isClassicEdit">
+    /// Rich edit controls count line breaks differently in a selection and in the whole text, so with text
+    /// selected only the classic control allows a comparison.
+    /// </param>
+    /// <returns><see langword="true"/> as well when the lengths needed for the comparison are not known.</returns>
+    public static bool WasInsertedCompletely(
+        EditTextState before, int? lengthAfter, int insertedLength, bool isClassicEdit)
+    {
+        if (before is not { Length: int length, SelectedLength: int selected } || lengthAfter is not int after)
+            return true;
+        if (selected > 0 && !isClassicEdit)
+            return true;
+
+        return after >= (long)length - selected + insertedLength;
     }
 
     /// <summary>

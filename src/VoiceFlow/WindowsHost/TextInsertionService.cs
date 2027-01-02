@@ -27,6 +27,12 @@ public enum TextInsertionStatus
     /// <summary>Nothing was inserted: the input could not be sent or Windows refused it.</summary>
     SendFailed,
 
+    /// <summary>The text is longer than the edit control accepts. Nothing was sent.</summary>
+    TooLong,
+
+    /// <summary>The edit control took the message, but its content grew by less than the text.</summary>
+    InsertedIncompletely,
+
     /// <summary>The edit control did not answer in time; the text may or may not have been inserted.</summary>
     NoResponse,
 
@@ -89,12 +95,28 @@ public static class TextInsertionService
     // that window would save the first transcript as "the user's clipboard" and later restore it.
     private static int s_busy;
 
+    // Set while the clipboard holds the transcript instead of the user's content. UI thread only.
+    private static PendingRestore? s_borrowed;
+
     /// <summary>
     /// Raised on the UI thread exactly once for every <see cref="InsertAsync"/> call that returned
     /// <see cref="TextInsertionStatus.PasteSent"/>, when the delayed clipboard restore has finished and the
     /// next insertion can start. It is not raised for any other result.
     /// </summary>
     public static event Action<ClipboardRestoreOutcome>? ClipboardRestoreCompleted;
+
+    /// <summary>Whether the user's own clipboard content still has to be put back.</summary>
+    public static bool IsClipboardBorrowed => s_borrowed is not null;
+
+    /// <summary>
+    /// Puts the user's clipboard content back at once. For the end of the app, which must not wait for the usual
+    /// delay when Windows signs the user out. Call on the UI thread. Never throws.
+    /// </summary>
+    public static void RestoreClipboardNow()
+    {
+        if (s_borrowed is { } pending)
+            RestoreIfStillOurs(pending);
+    }
 
     /// <summary>
     /// Inserts <paramref name="text"/> into <paramref name="target"/>. Call on the UI thread. Never throws.
@@ -178,8 +200,22 @@ public static class TextInsertionService
         if (blockReason != InsertionBlockReason.None)
             return Failure(TextInsertionStatus.TargetChanged, target.Method, InsertionMessages.ForBlockedTarget(blockReason));
 
+        // An edit control cuts off what exceeds its limit and still reports success, so the lengths are compared.
+        var isClassicEdit = IsClassicEdit(target.Facts.FocusWindowClass) || IsClassicEdit(target.Facts.FocusWindowRealClass);
+        var before = InsertionNativeMethods.GetEditTextState(target.FocusWindowHandle);
+        if (isClassicEdit && !InsertionPolicy.FitsIntoEdit(before, payload.Length))
+            return Failure(TextInsertionStatus.TooLong, target.Method, InsertionMessages.TooLong);
+
         // Sent once. When the control does not answer, the text may still arrive later, so it is never sent again.
-        return InsertionNativeMethods.SendReplaceSelection(target.FocusWindowHandle, payload) switch
+        var outcome = InsertionNativeMethods.SendReplaceSelection(target.FocusWindowHandle, payload);
+        if (outcome == ReplaceSelectionOutcome.Delivered
+            && !InsertionPolicy.WasInsertedCompletely(
+                before, InsertionNativeMethods.GetTextLength(target.FocusWindowHandle), payload.Length, isClassicEdit))
+        {
+            return Failure(TextInsertionStatus.InsertedIncompletely, target.Method, InsertionMessages.InsertedIncompletely);
+        }
+
+        return outcome switch
         {
             ReplaceSelectionOutcome.Delivered =>
                 new TextInsertionResult(true, TextInsertionStatus.Inserted, target.Method, InsertionMessages.Inserted),
@@ -190,6 +226,9 @@ public static class TextInsertionService
             _ => Failure(TextInsertionStatus.NoResponse, target.Method, InsertionMessages.NoResponse)
         };
     }
+
+    private static bool IsClassicEdit(string? className) =>
+        string.Equals(className, "Edit", StringComparison.OrdinalIgnoreCase);
 
     private static async Task<(TextInsertionResult Result, PendingRestore? Restore)> PasteAsync(
         ExternalTextTargetSnapshot target, string text)
@@ -219,6 +258,7 @@ public static class TextInsertionService
         // From here on the clipboard holds the transcript. Every path that does not send the paste puts the
         // user's content back before returning.
         var pending = new PendingRestore(backup, sequenceNumber);
+        s_borrowed = pending;
         TextInsertionResult failure;
         try
         {
@@ -324,6 +364,7 @@ public static class TextInsertionService
     /// </summary>
     private static ClipboardRestoreOutcome RestoreIfStillOurs(PendingRestore pending)
     {
+        s_borrowed = null;
         try
         {
             return InsertionNativeMethods.GetClipboardSequenceNumber() == pending.SequenceNumber

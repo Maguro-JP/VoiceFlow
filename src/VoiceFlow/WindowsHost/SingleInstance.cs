@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 
 namespace VoiceFlow.WindowsHost;
@@ -12,6 +13,7 @@ internal sealed class SingleInstance : IDisposable
     private const string ShowEventName = @"Local\MaguroJP.VoiceFlow.Show";
     private const string ExitEventName = @"Local\MaguroJP.VoiceFlow.Exit";
     private const int AnyProcess = -1;
+    private static readonly TimeSpan ExitLimit = TimeSpan.FromSeconds(12);
 
     private readonly EventWaitHandle _show;
     private readonly EventWaitHandle _exit;
@@ -54,7 +56,10 @@ internal sealed class SingleInstance : IDisposable
         return null;
     }
 
-    /// <summary>Asks the running instance to end. Returns false when it is running but cannot be asked.</summary>
+    /// <summary>
+    /// Asks the running instance to end and waits until a new one could start. Returns false when it cannot be
+    /// asked or does not end in time. Without a running instance there is nothing to do.
+    /// </summary>
     internal static bool RequestExit()
     {
         try
@@ -63,6 +68,16 @@ internal sealed class SingleInstance : IDisposable
             {
                 using (exit)
                     exit.Set();
+            }
+
+            // The show event disappears once the running instance has given up its role.
+            var waited = Stopwatch.StartNew();
+            while (EventWaitHandle.TryOpenExisting(ShowEventName, out var show))
+            {
+                show.Dispose();
+                if (waited.Elapsed > ExitLimit)
+                    return false;
+                Thread.Sleep(50);
             }
 
             return true;
