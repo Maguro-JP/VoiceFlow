@@ -77,7 +77,7 @@ Statements about Windows behaviour in this document describe what the code does.
 5. The service returns a stable final transcript or a failure with a reason.
 
 Current local engines:
-- System.Speech (`windows-system-speech`): depends on installed Windows speech recognition resources for the requested language. Results below a confidence of 0.35 are dropped. It listens to the default audio device itself and cannot report a lost microphone.
+- System.Speech (`windows-system-speech`): depends on installed Windows speech recognition resources for the requested language. Results below a confidence of 0.35 are dropped. It listens to the default audio device itself. The adapter applies the same 10-minute limit as the recorder and reports a recognition that ends by itself as a lost device. At the limit it stops listening by itself. When the device is lost, the text confirmed until then is returned; when stopping itself fails, the failure is reported, and the incomplete text is offered for copying instead of being inserted. None of this has been exercised on Windows.
 - Whisper.net / whisper.cpp CPU (`whisper.cpp-local`): captures 16 kHz mono audio in memory and runs inference after stop. It is stop-to-transcribe, not true live streaming. The small model is installed only through an explicit download operation and SHA-256 is checked before installation.
 
 Engine selection must be observable and fail with actionable diagnostics. Do not silently switch to a cloud engine. The bundled Whisper runtime has stricter OS/CPU/VC++ prerequisites than the WPF host; they are detected rather than assumed.
@@ -85,7 +85,7 @@ Engine selection must be observable and fail with actionable diagnostics. Do not
 ### Whisper start and stop
 
 Start, in this order:
-1. The model file must exist and the operating system and CPU must be supported (Windows 11 or Windows Server 2022 or later; on x64, AVX, AVX2 and FMA).
+1. The model file must exist, begin like a whisper.cpp model and not be cut off, and the operating system and CPU must be supported (Windows 11 or Windows Server 2022 or later; on x64, AVX, AVX2 and FMA). At the default location the size must be that of the downloaded model. The check comes first because whisper.cpp ends the whole process when a file stops within its first part. A model that fails the check is reported as `ModelInvalid`.
 2. Runtime probe: the native Whisper library is loaded before anything is recorded. The outcome is kept for the life of the process, including a failure. A failed load is reported as `WhisperRuntimeMissing` and nothing is recorded. The usual cause on Windows is a missing Microsoft Visual C++ Redistributable, which is not bundled. The probe runs before recording because a failure after the user has finished speaking would lose what was said.
 3. The recorder starts.
 4. Model preload: the model file is read on the thread pool while the user speaks, so stopping does not have to wait for it. A preload failure is reported by the transcription that needs the model, and not at all when the recording holds no speech.
@@ -104,6 +104,7 @@ Stop, in this order:
 - Audio is kept in memory only. Nothing is written to disk.
 - When the device fails or cannot be stopped, the audio captured so far is kept and transcribed. The failure is reported (`MicrophoneUnavailable`) only when nothing was recorded.
 - Capture stops by itself at `MicrophoneRecorder.MaxDuration` (10 minutes) and keeps the audio.
+- A device that has delivered audio and then delivers nothing for three seconds counts as lost. Some drivers stop without reporting an error.
 - `Ended` completes with `CaptureEndReason.DeviceLost` or `CaptureEndReason.MaxDurationReached` when capture ends by itself, and never faults. The session passes it on as `CaptureEnded`; the host then runs the normal stop path and tells the user why.
 - `InputLevel` is the peak (0 to 1) of the most recent block. The overlay shows it as a level bar and shows a hint when no sound arrives for about three seconds.
 
@@ -116,6 +117,7 @@ Failures that the user can act on are thrown as `VoiceFlowRecognitionException` 
 | `SessionBusy` | Another session, from the UI or an SDK client, is already active |
 | `EngineUnavailable` | The selected engine cannot run (for example the model file is missing) or does not support the language |
 | `WhisperRuntimeMissing` | The native Whisper library could not be loaded |
+| `ModelInvalid` | The model file is damaged, cut off or not a whisper.cpp model |
 | `MicrophoneUnavailable` | No microphone, the microphone could not be opened, or it failed before delivering any audio |
 
 The host maps each reason to a Japanese message with the next step (open Settings, install the Visual C++ runtime and restart, open the Windows microphone privacy settings). SDK clients receive the English message with the error code `recognition_start_failed`.
@@ -142,35 +144,35 @@ This subsystem decides whether recognized text may be put into another applicati
 4. There must be a focused element, and a control that is plainly not a text input (a button, a list, a pane) is reported as such.
 5. Identity: the keyboard focus window must belong to the element's process and sit inside the foreground window; the element must have the keyboard focus and a runtime identifier.
 6. The password and enabled flags must have been read, and the control must be enabled.
-7. Standard edit control (window class or real class `Edit`, `RichEdit20W`, `RICHEDIT50W`, `RICHEDIT50WPT` or `RichEditD2DPT`; the real class covers superclassed controls such as Windows Forms text boxes): its own window state decides. A password style or password character refuses it as protected, the read-only style refuses it as read-only, and unreadable state refuses it. When the focused element is that window, the method is `ReplaceSelection`.
+7. Standard edit control (window class or real class `Edit`, `RichEdit20W`, `RICHEDIT50W`, `RICHEDIT50WPT` or `RichEditD2DPT`; the real class covers superclassed controls such as Windows Forms text boxes; the control is asked for its kind with `WM_GETOBJECT`, because Windows does not name the standard class for controls with visual styles): its own window state decides. A password style or password character refuses it as protected, the read-only style refuses it as read-only, a UI Automation value that is read-only does so as well, and unreadable state refuses it. When the focused element is that window, the method is `ReplaceSelection`.
 8. Anything else is pasted into only when the focused element's control type is Edit, it offers a value pattern, and that value is not read-only. An element with a window of its own must be the keyboard focus window. The method is then `CtrlV`.
-9. Documents, combo boxes, terminals, custom controls and everything unreadable stay `None`.
+9. Documents, combo boxes, terminals, custom controls that do not report this and everything unreadable stay `None`.
 
 ### Methods
 
 | Method | Used for | How the text is inserted |
 |---|---|---|
 | `ReplaceSelection` | Standard edit controls | The message `EM_REPLACESEL` is sent once to the control, with a time limit and marked as undoable. The text goes in at the caret, replaces a selection if there is one, and the clipboard is not touched |
-| `CtrlV` | Windowless text fields that state their value can be changed (browser text fields, WPF text boxes) | The text is placed on the clipboard for a moment, one Ctrl+V is sent, and the earlier clipboard content is put back about one second later |
+| `CtrlV` | Other text fields with control type Edit that state their value can be changed (browser text fields, WPF text boxes). One with a window of its own must hold the keyboard focus | The text is placed on the clipboard for a moment, one Ctrl+V is sent, and the earlier clipboard content is put back about one second later |
 | `None` | Everything else | Nothing is sent. The transcript is copied for the user instead |
 
 `EM_REPLACESEL` is used rather than a paste message because it needs no clipboard at all, acts at the caret, and is one undo step. A value-pattern write is not used because it replaces the whole field. Typing the text as individual keystrokes is not used because a focus change half-way would put the rest into another field.
 
-Before `EM_REPLACESEL` is sent, the target is revalidated, and on a worker thread the focus is checked once more and the edit control's password and read-only state is read again. The message is sent once. When the control does not answer in time, the result is "no response" and the text is never sent again, because it may still arrive.
+Before `EM_REPLACESEL` is sent, the target is revalidated, and on a worker thread the focus is checked once more and the edit control's password and read-only state is read again. The control is also asked for its length and its selection, never for its content. A classic `Edit` control is asked for its limit as well: text that does not fit is not sent and is copied instead (`TooLong`). The message is sent once. Afterwards the length is read again, and a shortfall is reported as `InsertedIncompletely`; for rich edit controls this is the only check, and it needs an empty selection. When the control does not answer in time, the result is "no response" and the text is never sent again, because it may still arrive.
 
 ### Ctrl+V gates and sequence
 
 The text for this path has every run of line breaks and other control characters turned into one space (`InsertionPolicy.SanitizeForPaste`), because a pasted line break can send a chat message or run a command in the receiving application.
 
 1. Wait up to one second until Ctrl, Shift, Alt and the Windows keys are physically up. The shortcut that stopped the dictation may still be held. Keys are never released on the user's behalf.
-2. Take a detached copy of the clipboard. If the clipboard holds something and none of it can be saved, the clipboard is not overwritten and the attempt ends.
+2. Take a detached copy of the clipboard. If its main content cannot be saved, the clipboard is not overwritten and the attempt ends. The transcript is then not copied automatically either, because that would destroy the same content; the user can press the copy button.
 3. Write the text to the clipboard with the marker that keeps it out of the clipboard history and the cloud clipboard, and remember the clipboard sequence number.
 4. Revalidate the target off the UI thread.
 5. Back on the UI thread, with nothing awaited in between: the same window is in front, the same window has the keyboard focus, the clipboard sequence number is unchanged, and the modifier keys are up. Then exactly four keyboard events (Ctrl down, V down, V up, Ctrl up) are sent in one `SendInput` call, and Windows must report that it accepted all four.
 6. The result is "paste sent", not "inserted": whether the application pasted cannot be confirmed. The overlay keeps the transcript and the copy button.
 7. About one second later the earlier clipboard content is put back, but only if the clipboard sequence number is still the one VoiceFlow produced. If the user or another application copied something in the meantime, that newer content is left alone.
 
-On any failure before the keys are sent, the clipboard is restored immediately and nothing is sent. If Windows accepts only part of the four events, the keys that were pressed are released, the attempt is reported as failed, and the clipboard is restored after the same delay. Only one insertion runs at a time; a call made while another insertion or its clipboard restore is pending returns "busy" without touching anything.
+On any failure before the keys are sent, the clipboard is restored immediately and nothing is sent. If somebody copied something in the meantime, that content is left alone and the transcript is not copied automatically. If Windows accepts only part of the four events, the keys that were pressed are released, the attempt is reported as failed, and the clipboard is restored after the same delay. Only one insertion runs at a time; a call made while another insertion or its clipboard restore is pending returns "busy" without touching anything.
 
 ### Clipboard snapshot, restore and history exclusion
 
@@ -207,14 +209,16 @@ An empty transcript is neither inserted nor copied. The transcript is shown in t
 
 ## Application lifecycle
 
-- Single instance: the first process creates a named event. A second `VoiceFlow.exe` signals it and exits with code 0, and the first process shows its main window. No second tray icon, hotkey or pipe server is created.
-- `VoiceFlow.exe --exit` signals a second named event. The running process shuts down through the same path as the tray's exit command, and both processes exit with code 0. Without a running process it exits with code 0 and creates nothing.
+- Single instance: the first process creates a named event. A second `VoiceFlow.exe` signals it and exits with code 0, and the first process shows its main window. When the running instance has higher rights, a second start ends without showing its window. No second tray icon, hotkey or pipe server is created.
+- `VoiceFlow.exe --exit` signals a second named event. The running process shuts down through the same path as the tray's exit command, and both processes exit with code 0. The requesting process returns once a new VoiceFlow could start. Without a running process it exits with code 0 and creates nothing. It exits with code 1 when the running instance has higher rights and cannot be asked, or does not end within 12 seconds.
 - Global hotkey: the first combination that can be registered out of Ctrl+Shift+Space, Ctrl+Alt+Space and Ctrl+Shift+F9. The registered name is shown in the main window, the tray menu and the tray tooltip. When a fallback is in use, or nothing could be registered, the user is told at startup. There is no user-selectable shortcut and no settings file.
 - Closing the main window hides it; the app keeps running in the notification area and says so the first time.
 - Failures of a dictation are shown in the overlay, which does not take the focus, together with a button for the next step where there is one (open Settings, open the microphone permission page, download the Visual C++ runtime). A modal message box appears only when the app itself cannot start.
 - Settings is a modeless window, so that the overlay stays usable while it is open.
-- An exit request waits for a clipboard restore that is still due after a paste.
-- Unhandled exceptions are written to `%LOCALAPPDATA%\MaguroJP\VoiceFlow\error.log` with their type, HRESULT, message and stack. Transcript text and clipboard content are never written, and a new file is started when the log passes about 1 MB. The app keeps running only when startup had completed, and shows one short message at a time.
+- An exit request waits for a clipboard restore that is still due after a paste. Whatever ends the app, signing out included, the restore is done at the latest when it exits.
+- A shortcut press while a dictation is still starting takes it back: the dictation is cancelled as soon as the microphone is open.
+- A recording started by an SDK client is announced with a notification and in the tray tooltip, and the tray menu offers to stop it, which discards it.
+- Unhandled exceptions and the failures of a dictation, a model download or a cleanup are written to `%LOCALAPPDATA%\MaguroJP\VoiceFlow\error.log` with their type, HRESULT, message and stack. Transcript text and clipboard content are never written, and when the log passes about 1 MB it is kept once as `error.log.old` and a new one is started. The app keeps running only when startup had completed, and shows one short message at a time.
 
 ## Diagnostics
 
@@ -243,7 +247,7 @@ Events:
 | `error` | A failure was shown to the user | `reason` |
 | `idle` | Everything for this dictation is finished, including the clipboard restore, and a new one can start | |
 
-Within one dictation, `recording-started` and `target-captured` come first (in either order), then `transcribing` and `transcribed`, then `insert-result` when an insertion was attempted and `copied` when the transcript was copied, then `clipboard-restore` after a paste, and `idle` is always last. The end-to-end driver follows the app through this log, which is why the event and field names are a fixed interface.
+Within one dictation, `recording-started` and `target-captured` usually come first, in either order. `target-captured` is written when the lookup finishes, so it can come after `transcribing` or `transcribed` when the other application answers slowly; it always precedes `insert-result`, `copied` and `idle`. `transcribing` and `transcribed` follow the recording, then `insert-result` when an insertion was attempted and `copied` when the transcript was copied, then `clipboard-restore` after a paste, and `idle` is last. If a new dictation starts before the clipboard restore of the previous one, `clipboard-restore` appears within the new dictation and the previous one has no `idle` of its own. The end-to-end driver follows the app through this log, which is why the event and field names are a fixed interface.
 
 ## Windows context-menu constraint
 
@@ -253,12 +257,13 @@ There is no supported universal Windows extension point that inserts a VoiceFlow
 
 - Named pipe only; no network listener by default.
 - The pipe is created for the current user only.
-- The number of pipe instances is not limited; at most four connections are served at once. A request must arrive within 15 seconds; a request longer than 65,536 characters is dropped without a response.
+- The number of pipe instances is not limited; at most four connections are served at once. A request must arrive within 15 seconds; a request longer than 65,536 characters is dropped without a response and without being read to its end.
+- The pipe name is the same for every user of the PC. While another signed-in user runs VoiceFlow, the pipe cannot be opened; this is written to `error.log`, retried every five seconds, and affects SDK clients only.
 - Every message carries a version. Command, request ID, session ID and state transition are validated.
 - No transcript or audio is logged.
 - Explicit microphone activation, visible capture state, and immediate cancellation.
 - Audio is held in memory only and is never written to disk.
-- When an SDK client that started a recording exits, the session is discarded and the microphone is released.
+- When an SDK client that started a recording exits, or gives up before it has received the session ID, the session is discarded and the microphone is released.
 - Unsupported or ambiguous insertion paths fail closed.
 
 ## Windows end-to-end check
@@ -266,7 +271,7 @@ There is no supported universal Windows extension point that inserts a VoiceFlow
 `tests/VoiceFlow.E2E` is a console program that checks the packaged app the way a person uses it. It starts `VoiceFlow.exe` with a Whisper model, a WAV file of synthetic speech in place of a microphone and the event log, presses the global shortcut while a real input control has the keyboard focus, and then compares the control, the clipboard and the logged events with the expectation. It never looks inside the app.
 
 - Its own controls (Win32 edit control, Windows Forms text box, WPF text box, password boxes, a read-only box) are required scenarios: text arrives at the caret, the clipboard is untouched for standard edit controls and restored after a paste, password and read-only fields stay unchanged and the transcript is copied instead, and a focus change during transcription prevents insertion.
-- Lifecycle scenarios check the second instance and `--exit`.
+- Lifecycle scenarios check the second instance and `--exit`. A last scenario looks for recognized text, window titles and clipboard content in the log files.
 - Notepad and a page in Microsoft Edge are tried as well. Their outcome is reported and does not fail the run unless it is asked to.
 - Every wait has a time limit. The run starts no new dictation after 5 minutes and stops after 8 minutes, so that a report is always written.
 

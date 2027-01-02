@@ -49,7 +49,7 @@ Windows is the first delivery platform. Android and iOS are separate future clie
 4. Invoking VoiceFlow is the explicit start of recording. A persistent but unobtrusive visual state indicates listening.
 5. The user stops (by pressing the shortcut again or with the overlay) or cancels. Recording also stops by itself after 10 minutes or when the microphone is lost, and what was recorded until then is recognized. Recognition may have a processing phase; stop-to-transcribe engines must show that state rather than pretending recognition is live.
 6. Before insertion, the host revalidates the original target identity and editability. It must not insert into whichever control happens to have focus after the overlay closes.
-7. If the target can be inserted into and is still the focused one, the text is inserted automatically, without replacing unrelated content. Otherwise the transcript is copied automatically and the overlay says so, with the reason. An empty transcript is neither inserted nor copied.
+7. If the target can be inserted into and is still the focused one, the text is inserted automatically, without replacing unrelated content. Otherwise the transcript is copied automatically and the overlay says so, with the reason. The exception is a clipboard that must not be overwritten (section 7): then the transcript stays on the overlay and is copied only on request. An empty transcript is neither inserted nor copied.
 8. Report inserted, paste sent, copied, cancelled, or failed as distinct outcomes.
 
 A dictation started from the microphone button in the main window is transcript-only: the click has already moved the focus into VoiceFlow, so no target is captured, nothing is inserted, and nothing is copied automatically.
@@ -64,7 +64,7 @@ A dictation started from the microphone button in the main window is transcript-
 
 ### 3.3 Windows entry points
 
-- Notification-area tray menu: open VoiceFlow, start/stop dictation, settings, exit.
+- Notification-area tray menu: open VoiceFlow, start/stop dictation, settings, exit, and, while another application records through the SDK, an entry that stops that recording.
 - Global shortcut: the first combination that can be registered out of Ctrl+Shift+Space, Ctrl+Alt+Space and Ctrl+Shift+F9. The registered combination is shown in the main window, the tray menu and the tray tooltip; the user is told at startup when a fallback is in use or when nothing could be registered. A user-selectable shortcut is not implemented.
 - Recording overlay: compact, accessible, keyboard-operable, always clear about listening/processing/cancel state. Current state: the overlay is a non-activating window whose buttons are operated with the mouse; keyboard operation of the overlay is not implemented. Starting and stopping a dictation needs only the shortcut.
 - Starting `VoiceFlow.exe` again shows the main window of the running instance. `VoiceFlow.exe --exit` asks the running instance to shut down.
@@ -78,7 +78,7 @@ A dictation started from the microphone button in the main window is transcript-
 - Overlay must be movable or position-aware, avoid covering the caret/active content where possible, and support keyboard navigation and high-contrast/accessibility behavior.
 - Tray icon and application icon must be purpose-designed assets, not generic system placeholders, before release.
 - Settings should group General, Appearance, Audio & Microphone, Recognition & Models, Shortcuts, Integrations, Privacy, and Diagnostics.
-- User-visible messages are Japanese and say what happened and what to do next. A failure to start a dictation from the shortcut or the tray is shown in the overlay, never in a modal dialog that would take the focus from the user's text field.
+- User-visible messages are Japanese and say what happened and what to do next. A dictation failure, wherever the dictation was started, is shown in the overlay, never in a dialog that would take the focus from the user's text field. A message box is used only when the app itself cannot start.
 
 ## 4. Platform and compatibility strategy
 
@@ -88,7 +88,7 @@ A dictation started from the microphone button in the main window is transcript-
 - Local IPC: named pipes, restricted to the current machine and the current user.
 - Global entry points: tray and RegisterHotKey.
 - External control inspection: UI Automation and Win32 window state, with app-specific adapters where these are insufficient.
-- Text insertion: a direct "replace selection" message for standard edit controls; one verified Ctrl+V with clipboard preservation for windowless text fields that report a writable value; copy for everything else. Always after target revalidation. See section 7.
+- Text insertion: a direct "replace selection" message for standard edit controls; one verified Ctrl+V with clipboard preservation for other text fields that report a writable value; copy for everything else. Always after target revalidation. See section 7.
 - Native right-click menu support: app-specific only.
 - The current Whisper CPU runtime has stricter runtime prerequisites than the WPF host itself. The bundled runtime currently requires Windows 11 / Windows Server 2022 or later and the documented CPU instruction-set / VC++ runtime prerequisites. Do not describe Whisper as available on every Windows 10 system. Detect capabilities and offer a supported engine/fallback. The operating system and CPU are checked when the engine is selected, and Windows Speech is used when they do not qualify. The Visual C++ runtime is not bundled; whether the native library loads is checked before every recording starts, and the user is told where to get the runtime.
 - Distribution: a self-contained zip for 64-bit Windows. An installer and code signing are not done.
@@ -138,7 +138,7 @@ Engine contract should expose:
 - errors with stable codes and actionable messages;
 - the input level, and a signal when capture ends by itself (device lost, time limit).
 
-Start failures that the user can act on carry a reason: another session is active, the engine is unavailable (for example the model is missing), the native Whisper runtime cannot be loaded, or the microphone is unavailable.
+Start failures that the user can act on carry a reason: another session is active, the engine is unavailable (for example the model is missing), the model file is damaged, cut off or not a whisper.cpp model, the native Whisper runtime cannot be loaded, or the microphone is unavailable.
 
 Engine selection must be explicit and observable. Environment overrides are development controls, not a substitute for user-facing settings. Never silently switch to a remote provider.
 
@@ -230,19 +230,19 @@ If any check fails, do not insert. Copy the transcript for the user and say why.
 The decision is made by one function in the core from the observed facts, and returns one of three methods: replace selection, Ctrl+V, or none.
 
 1. Standard edit controls (the classic edit control and the rich edit generations, including the one in Windows 11 Notepad, and controls built on them such as Windows Forms text boxes): send the control the "replace selection" message (`EM_REPLACESEL`) once, with a time limit. The text goes in at the caret, replaces the selection if there is one, is one undo step, and the clipboard is not touched. A UI Automation pattern write is not used, because no supported pattern inserts at the caret.
-2. Windowless text fields whose UI Automation control type is Edit and that report a writable value (browser text fields, WPF text boxes): use clipboard/paste only after target revalidation and with a clipboard backup/restore strategy. The text is placed on the clipboard marked as excluded from clipboard history and cloud synchronization, one Ctrl+V is sent, and the earlier content is restored about one second later, but only if the clipboard still holds what VoiceFlow wrote. Line breaks and other control characters in the text are replaced by spaces, so that a paste can never submit a message or run a command.
-3. If clipboard ownership changes during the operation, restoration is unsafe, focus is uncertain, or UIPI blocks the operation, abort and copy the transcript for the user. A target that is elevated while VoiceFlow is not, or whose rights cannot be read, is refused before anything is sent. If the earlier clipboard content cannot be saved at all, the clipboard is not overwritten.
+2. Text fields other than standard edit controls whose UI Automation control type is Edit and that report a writable value (browser text fields, WPF text boxes); one with a window of its own must hold the keyboard focus: use clipboard/paste only after target revalidation and with a clipboard backup/restore strategy. The text is placed on the clipboard marked as excluded from clipboard history and cloud synchronization, one Ctrl+V is sent, and the earlier content is restored about one second later, but only if the clipboard still holds what VoiceFlow wrote. Line breaks and other control characters in the text are replaced by spaces, so that a paste can never submit a message or run a command.
+3. If focus is uncertain or UIPI blocks the operation, abort and copy the transcript for the user. If the clipboard changed during the operation, or its main content cannot be saved, abort and leave the clipboard alone: the transcript stays on the overlay and is copied only when the user presses the copy button. A target that is elevated while VoiceFlow is not, or whose rights cannot be read, is refused before anything is sent.
 4. SendInput is not a universal safe fallback and must not be used to bypass security boundaries. This rule stands. The Ctrl+V method does call `SendInput`, and it satisfies the rule because it differs from typing text with `SendInput` in each respect the rule is about:
    - What is sent. The transcript never travels as keystrokes. Exactly four key events (Ctrl down, V down, V up, Ctrl up) are sent in one call, and Windows must report that it accepted all four. Typing the text would send a pair of events per character over a noticeable time; if the focus moved half-way, the rest would arrive in another control and be interpreted there, possibly as commands. With a single paste shortcut there is no rest that could go astray.
-   - When it is sent. It is not a fallback for controls that could not be understood. It is used only for a control that passed every gate: identified, in the foreground, holding the keyboard focus, enabled, not a password field, reporting a writable value, and not running with higher rights. Documents, terminals, custom controls and anything unreadable receive nothing.
+   - When it is sent. It is not a fallback for controls that could not be understood. It is used only for a control that passed every gate: identified, in the foreground, holding the keyboard focus, enabled, not a password field, reporting a writable value, and not running with higher rights. Documents, terminals, custom controls that do not report this and anything unreadable receive nothing.
    - What is checked last. On the UI thread, with nothing awaited between the checks and the send: the same window is in front, the same window has the keyboard focus, the clipboard has not changed since the transcript was placed on it, and no modifier key is held.
    - Security boundaries. An elevated target is refused before the clipboard is touched. VoiceFlow never requests elevation or UI access rights, so the keystrokes are never used to reach across a boundary.
    - What is claimed. The outcome is reported as "paste sent", not "inserted", because the receiving application gives no confirmation. The transcript stays visible and can still be copied.
-5. Everything else (documents, combo boxes, terminals, custom controls, VoiceFlow's own windows) is not inserted into. The transcript is copied instead.
+5. Everything else (documents, combo boxes, terminals, custom controls that do not report a writable value, VoiceFlow's own windows) is not inserted into. The transcript is copied instead.
 
 Never use a ValuePattern write that replaces the entire field when the intended operation is insertion at a caret/selection. Password fields and secure controls are always excluded.
 
-Known limits of the current implementation: an application that runs at a higher integrity level without being elevated is not detected, so a paste sent to it would be dropped by Windows while VoiceFlow reports "paste sent"; an input method composition in progress in the target is not taken into account; and exiting VoiceFlow within about a second after a paste skips the clipboard restore.
+Known limits of the current implementation: an application that runs at a higher integrity level without being elevated is not detected, so a paste sent to it would be dropped by Windows while VoiceFlow reports "paste sent"; an input method composition in progress in the target is not taken into account; and ending the process forcibly (Task Manager, a crash) within about a second after a paste skips the clipboard restore.
 
 ## 8. Recognition and model management
 
@@ -332,7 +332,7 @@ Three kinds of evidence are kept apart: automated tests that run on any operatin
 | Short phrases and long dictation | A 7-second sample | Long dictation |
 | Punctuation, numbers, proper nouns, vocabulary hints | Vocabulary hints are accepted | Quality is not measured |
 | Cancellation during capture and finalization | Cancel during finalization; a recording is discarded when the client process exits | A cancel requested by the user during capture |
-| Missing model, corrupt model, insufficient disk, unsupported CPU, missing Windows speech resources | Missing model; a model that cannot be loaded; a native library that cannot be loaded | Insufficient disk, unsupported CPU, missing Windows speech resources |
+| Missing model, corrupt model, insufficient disk, unsupported CPU, missing Windows speech resources | Missing model; a model that is damaged, cut off or cannot be loaded; a native library that cannot be loaded | Insufficient disk, unsupported CPU, missing Windows speech resources |
 
 ## 11. Current implementation snapshot
 
@@ -345,8 +345,8 @@ Host and lifecycle:
 - Tray resident mode and a global hotkey with fallback combinations (Ctrl+Shift+Space, Ctrl+Alt+Space, Ctrl+Shift+F9); the registered combination is shown to the user.
 - Compact non-activating recording overlay with listening, finalizing, result and error states, an input level bar, a hint when no sound arrives, stop and cancel.
 - Settings window reachable from the main window and tray; explicit Whisper small-model download with progress, cancellation, resume support, and post-download SHA-256 verification.
-- Japanese messages with the next step for each start failure; failures of a shortcut or tray dictation are shown in the overlay instead of a modal dialog.
-- Log of unhandled exceptions without transcript or clipboard content.
+- Japanese messages with the next step for each start failure; failures of a dictation are shown in the overlay instead of a dialog.
+- Log of unhandled exceptions and of failed dictations and downloads, without transcript or clipboard content; one earlier file is kept as `error.log.old`.
 - Diagnostic controls for development and automated checks: an audio file in place of the microphone, and an event log.
 
 Recognition:
@@ -354,21 +354,21 @@ Recognition:
 - Whisper.net / whisper.cpp CPU adapter with in-memory capture and stop-to-transcribe behavior.
 - Check that the native Whisper library loads before recording; model loading during recording; release after each recognition.
 - Speech detection before transcription; transcripts that only describe sounds count as empty.
-- Recorder rules: the audio is kept when the microphone fails, recording stops at 10 minutes, the reason is reported; the Windows default input device is used.
-- Start failures carry a reason (session busy, engine unavailable, Whisper runtime missing, microphone unavailable).
+- Recorder rules: the audio is kept when the microphone fails, or falls silent without an error, recording stops at 10 minutes, the reason is reported; the Windows default input device is used.
+- Start failures carry a reason (session busy, engine unavailable, model damaged, Whisper runtime missing, microphone unavailable).
 - Explicit resumable small-model downloader with SHA-256 verification.
 
 SDK and IPC:
 - Versioned named-pipe protocol and .NET SDK client.
 - Host ping/status/start/poll/stop/cancel operations.
-- A session is discarded when the client process that started it exits.
+- A session is discarded when the client process that started it exits or gives up before it knows the session ID. The user sees such a recording in the tray and can stop it there.
 
 Target capture and insertion:
 - UI Automation and Win32 target capture of the focused element itself, off the UI thread and under a time limit, without reading input contents.
 - Insertion decisions in the core: password, disabled, read-only, elevated, own-window and uncertain-identity rejection; process/window/runtime-ID revalidation after transcription.
-- Direct insertion into standard edit controls with `EM_REPLACESEL`, without the clipboard.
-- One verified Ctrl+V for windowless text fields with a writable value, with clipboard snapshot and restore decided by the clipboard sequence number, and with exclusion from clipboard history and cloud synchronization.
-- Automatic insertion after a shortcut or tray dictation; automatic copy with the reason when insertion is not possible.
+- Direct insertion into standard edit controls with `EM_REPLACESEL`, without the clipboard; text that exceeds the length limit of a classic edit control is copied instead of being cut off.
+- One verified Ctrl+V for other text fields with a writable value, with clipboard snapshot and restore decided by the clipboard sequence number, and with exclusion from clipboard history and cloud synchronization.
+- Automatic insertion after a shortcut or tray dictation; automatic copy with the reason when insertion is not possible, unless that would overwrite clipboard content the user could not get back.
 
 Packaging and checks:
 - Self-contained zip for 64-bit Windows with a read-me, third-party notices and a SHA-256 file; a workflow that drafts a release from a version tag.
@@ -400,7 +400,7 @@ These tests say nothing about behaviour that needs Windows to run.
 - Microphone picker; the Windows default input is always used.
 - User-selectable shortcut and a settings file.
 - Complete Settings experience (engine selection, microphone/device controls, shortcut configuration, appearance, integrations, privacy/diagnostics pages); current settings UI only manages the Whisper small model.
-- Insertion into document surfaces (Word, contenteditable), combo boxes, terminals and custom controls; these end in a copy.
+- Insertion into document surfaces (Word, contenteditable), combo boxes, terminals and custom controls that do not report a writable value; these end in a copy.
 - Caret/selection capture and restoration.
 - Detection of targets that run at a higher integrity level without being elevated.
 - Persistent push/event streaming.
@@ -451,7 +451,7 @@ These tests say nothing about behaviour that needs Windows to run.
 - No auto model download.
 - Draft PRs remain unmerged until build, runtime, and integration evidence is reviewed.
 - Insertion has three methods (none, replace selection, Ctrl+V); the choice is made in the core so that it is tested on every platform.
-- Standard edit controls are inserted into with a direct message and no clipboard; windowless writable text fields get one verified Ctrl+V; everything else is copied.
+- Standard edit controls are inserted into with a direct message and no clipboard; other writable text fields get one verified Ctrl+V; everything else is copied.
 - A dictation started by the shortcut or the tray inserts automatically when that is safe and copies automatically otherwise; a dictation started in the main window does neither.
 - Clipboard text placed for a paste never enters clipboard history or cloud synchronization.
 - Whether a recording holds speech is decided from frame energy before the model is used.

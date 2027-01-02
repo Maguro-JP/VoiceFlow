@@ -38,10 +38,10 @@ The table below keeps these kinds of evidence apart:
 | Recording overlay: listening, finalizing, result and error states, input level | Implemented; keyboard operation not implemented | Runtime/UX unverified |
 | Target capture and revalidation off the UI thread | Implemented | Decisions test-verified on Linux. Capture on Windows: every Windows end-to-end dictation scenario, not yet run on Windows. Per-application compatibility unverified |
 | Insertion into standard edit controls with `EM_REPLACESEL` | Implemented | Decision test-verified on Linux. Windows end-to-end (`native-edit`, `winforms-textbox`), not yet run on Windows. Notepad is reported only |
-| One Ctrl+V for windowless writable text fields, with clipboard snapshot and restore | Implemented | Decision and backup rules test-verified on Linux. Windows end-to-end (`wpf-textbox`, `wpf-textbox-image-clipboard`), not yet run on Windows. Microsoft Edge is reported only |
+| One Ctrl+V for other writable text fields, with clipboard snapshot and restore | Implemented | Decision and backup rules test-verified on Linux. Windows end-to-end (`wpf-textbox`, `wpf-textbox-image-clipboard`), not yet run on Windows. Microsoft Edge is reported only |
 | Refusal of password, read-only, disabled, elevated and own-window targets | Implemented | Test-verified on Linux as decisions. Windows end-to-end (`wpf-password`, `winforms-password`, `wpf-readonly`, `focus-moved`), not yet run on Windows. Real elevated applications unverified |
 | Automatic insertion after a shortcut or tray dictation, automatic copy otherwise | Implemented | Windows end-to-end, not yet run on Windows |
-| Insertion into document surfaces (Word, contenteditable), combo boxes, terminals and custom controls | Not implemented; these end in a copy | Decision test-verified on Linux |
+| Insertion into document surfaces (Word, contenteditable), combo boxes, terminals and custom controls that do not report a writable value | Not implemented; these end in a copy | Decision test-verified on Linux |
 | Electron applications | No specific support; handled by the same rules as any other control | Unverified |
 | Error log; diagnostic audio file and event log | Implemented | Audio-file recorder test-verified on Linux. The event log is what the Windows end-to-end check reads, not yet run on Windows |
 | Windows end-to-end driver and workflow | Implemented | Compiles on Linux; not yet run on Windows |

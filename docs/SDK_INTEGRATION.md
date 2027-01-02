@@ -36,6 +36,9 @@ The small Whisper model downloader is an explicit operation with resumable trans
 
 - One host per user: starting `VoiceFlow.exe` while it is already running shows the running window and exits, so there is never a second pipe server. The pipe is created for the current user only; a client that runs as a different user cannot connect.
 - One session at a time, shared with the desktop UI. While the user is dictating with the VoiceFlow shortcut, or another client holds a session, a start request is refused.
+- The user is told when a client starts a recording: VoiceFlow shows a notification, and its tray menu offers to stop the recording. Stopping it there discards the session; the next poll or stop returns `session_not_found`.
+- A start whose client gives up before the response arrives does not leave a recording behind.
+- While another signed-in user of the same PC runs VoiceFlow, the pipe of the second user cannot be opened, and clients cannot connect.
 - A connection carries one request and one response. The host serves up to four connections at the same time and expects the request within 15 seconds. A request that is empty, is not valid JSON, has no request ID, or is longer than 65,536 characters is dropped: the host closes the connection without a response. The length limit also bounds the size of a vocabulary list.
 - The microphone is the Windows default input device. Audio is held in memory in the host and is never sent over the pipe.
 - A recording is limited to 10 minutes. The host does not end an SDK session at the limit: the audio stops growing, and the transcript of what was recorded is returned when the client stops the session. The same applies when the microphone is lost during a recording.
@@ -117,8 +120,8 @@ Error codes:
 | `session_id_required` | poll, stop, cancel | The request carried no session ID |
 | `session_not_found` | poll, stop, cancel | The session does not exist or has already ended |
 | `transcription_cancelled` | stop | The session was cancelled while it was being finalized |
-| `recognition_stop_timeout` | stop | Stopping did not finish in time. With Whisper: the microphone could not be stopped within 5 seconds and nothing had been recorded. With Windows Speech: the recognizer did not finish within 10 seconds |
-| `recognition_stop_failed` | stop | Finalizing failed; `ErrorMessage` says why |
+| `recognition_stop_timeout` | stop | Windows Speech only: the recognizer did not finish within 10 seconds. `Text` holds what was recognized so far, if anything |
+| `recognition_stop_failed` | stop | Finalizing failed, or, with Whisper, the microphone failed or could not be stopped and nothing had been recorded; `ErrorMessage` says why, and `Text` holds what was recognized so far, if anything |
 
 A start can be refused for these reasons. The wire protocol carries the reason as an English `ErrorMessage` only, so show the message or a general text rather than parsing it:
 
@@ -126,6 +129,7 @@ A start can be refused for these reasons. The wire protocol carries the reason a
 |---|---|
 | Another session is already active | Finish the dictation in progress, then try again |
 | The engine is unavailable or does not support the language | Open the VoiceFlow settings and download the model, or install the Windows speech resources for the language |
+| The model file is damaged or not a whisper.cpp model | Download the model again in the VoiceFlow settings |
 | The native Whisper library cannot be loaded | Install the Microsoft Visual C++ Redistributable (x64), then restart VoiceFlow |
 | The microphone is unavailable | Connect a microphone and allow desktop apps to use it in the Windows privacy settings |
 
