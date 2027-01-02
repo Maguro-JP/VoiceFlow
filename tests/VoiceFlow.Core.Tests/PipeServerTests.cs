@@ -41,6 +41,30 @@ public class PipeServerTests
         await server.StopAsync().WaitAsync(Limit);
     }
 
+    [Theory]
+    [InlineData(true, "recognition_stop_timeout")]
+    [InlineData(false, "recognition_stop_failed")]
+    public async Task A_failed_stop_still_returns_the_text_recognized_so_far(bool timesOut, string errorCode)
+    {
+        var engine = new FakeEngine
+        {
+            OnStop = _ => Task.FromException<string>(timesOut ? new TimeoutException() : new InvalidOperationException())
+        };
+        await using var service = new VoiceFlowRecognitionService(() => engine);
+        var server = new VoiceFlowPipeServer(service, _pipeName);
+        server.Start();
+        var client = new VoiceFlowClient(_pipeName);
+
+        var started = await client.StartTranscriptionAsync().WaitAsync(Limit);
+        engine.EmitFinal("ここまでの文章");
+        var stopped = await client.StopTranscriptionAsync(started.SessionId!).WaitAsync(Limit);
+
+        Assert.False(stopped.Success);
+        Assert.Equal(errorCode, stopped.ErrorCode);
+        Assert.Equal("ここまでの文章", stopped.Text);
+        await server.StopAsync().WaitAsync(Limit);
+    }
+
     [Fact]
     public async Task Stop_may_outlast_the_ordinary_request_timeout()
     {

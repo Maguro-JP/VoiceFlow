@@ -9,11 +9,11 @@
         WindowStartupLocation="Manual" FontFamily="Segoe UI Variable Display, Yu Gothic UI">
     <!-- The width belongs to the content. Given to the window, it is lost when the window is moved during its
          first layout, and the overlay shrinks to a line. -->
-    <Border x:Name="RootBorder" Width="380" Background="#F0181B29" BorderBrush="#51447D"
+    <Border x:Name="RootBorder" Width="380" Background="#181B29" BorderBrush="#51447D"
             BorderThickness="1" CornerRadius="18" Padding="18">
         <StackPanel>
             <DockPanel LastChildFill="True">
-                <Border Width="9" Height="9" CornerRadius="5" Background="#FF6B78"
+                <Border x:Name="RecordingDot" Width="9" Height="9" CornerRadius="5" Background="#FF6B78"
                         Margin="0,0,9,0" VerticalAlignment="Center"/>
                 <TextBlock Text="VOICEFLOW" FontSize="10" FontWeight="Bold"
                            Foreground="#B9ACFF" VerticalAlignment="Center"/>

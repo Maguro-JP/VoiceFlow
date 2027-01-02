@@ -39,6 +39,7 @@ public partial class RecordingOverlayWindow : Window
         ShowState("聞き取り中", null, target, "話してください…", StopButton, CancelButton);
         LevelBar.Value = 0;
         LevelBar.Visibility = Visibility.Visible;
+        RecordingDot.Visibility = Visibility.Visible;
     }
 
     public void ShowProcessing(string? notice, string progress)
@@ -110,6 +111,8 @@ public partial class RecordingOverlayWindow : Window
         SetOptionalText(MessageText, message);
         SetOptionalText(DetailText, detail);
         LevelBar.Visibility = Visibility.Collapsed;
+        // The red dot means that the microphone is on, and nothing else.
+        RecordingDot.Visibility = Visibility.Hidden;
         HintText.Visibility = Visibility.Collapsed;
         TranscriptText.Text = transcript ?? "";
         TranscriptScroller.Visibility = transcript is null ? Visibility.Collapsed : Visibility.Visible;

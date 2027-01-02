@@ -291,6 +291,10 @@ public static class TextInsertionService
         }
 
         var outcome = RestoreIfStillOurs(pending);
+
+        // Somebody copied something in the meantime. This status keeps the caller from copying over it.
+        if (outcome == ClipboardRestoreOutcome.LeftUserChange)
+            failure = failure with { Status = TextInsertionStatus.ClipboardUnavailable };
         return (failure with { Message = InsertionMessages.WithClipboardNote(failure.Message, outcome) }, null);
     }
 

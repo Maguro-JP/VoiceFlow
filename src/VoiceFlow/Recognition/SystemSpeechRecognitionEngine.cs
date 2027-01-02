@@ -127,7 +127,7 @@ public sealed class SystemSpeechRecognitionEngine : IVoiceRecognitionEngine
             _started = true;
             recognizer.RecognizeAsync(RecognizeMode.Multiple);
             _durationLimit = new Timer(
-                _ => _captureEnded.TrySetResult(CaptureEndReason.MaxDurationReached),
+                _ => StopAtLimit(recognizer, completion),
                 null, MaxDuration, Timeout.InfiniteTimeSpan);
             return Task.CompletedTask;
         }
@@ -152,17 +152,42 @@ public sealed class SystemSpeechRecognitionEngine : IVoiceRecognitionEngine
         _stopRequested = true;
         try
         {
-            recognizer.RecognizeAsyncStop();
+            // Recognition that has already ended, for example at the time limit, only hands over its text.
+            if (!completion.Task.IsCompleted)
+                recognizer.RecognizeAsyncStop();
             return await completion.Task.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException && RecognizedText().Length > 0)
+        catch (Exception ex) when (ex is not OperationCanceledException && DeviceWasLost && RecognizedText().Length > 0)
         {
-            // What was recognized before the failure is still worth having.
+            // The user is told that the recording ended early. Any other failure is passed on, because the
+            // text would look complete although its last part is missing.
             return RecognizedText();
         }
         finally
         {
             await CancelAndDisposeAsync(recognizer, completion);
+        }
+    }
+
+    private bool DeviceWasLost =>
+        _captureEnded.Task is { IsCompletedSuccessfully: true, Result: CaptureEndReason.DeviceLost };
+
+    /// <summary>
+    /// Releases the microphone at the time limit even when nobody reacts to <see cref="CaptureEnded"/>, as with
+    /// an SDK client that never stops. The text is kept for a later stop.
+    /// </summary>
+    private void StopAtLimit(SpeechRecognitionEngine recognizer, TaskCompletionSource<string> completion)
+    {
+        // First, so that the end of recognition below does not count as a lost device.
+        _captureEnded.TrySetResult(CaptureEndReason.MaxDurationReached);
+        try
+        {
+            if (!completion.Task.IsCompleted)
+                recognizer.RecognizeAsyncStop();
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException)
+        {
+            // The session is being stopped or disposed at this very moment, which ends the recording as well.
         }
     }
 

@@ -386,6 +386,8 @@ public sealed class VoiceFlowPipeServer
                 ErrorMessage: "A session ID is required.");
         }
 
+        // Kept because a failed stop ends the session, and the client could not ask for the text afterwards.
+        var session = service.ActiveSession is { } active && active.SessionId == request.SessionId ? active : null;
         try
         {
             var text = await service.StopAsync(request.SessionId, cancellationToken);
@@ -424,7 +426,8 @@ public sealed class VoiceFlowPipeServer
                 request.RequestId,
                 false,
                 ErrorCode: "recognition_stop_timeout",
-                ErrorMessage: ex.Message);
+                ErrorMessage: ex.Message,
+                Text: session?.GetCurrentText());
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -433,7 +436,8 @@ public sealed class VoiceFlowPipeServer
                 request.RequestId,
                 false,
                 ErrorCode: "recognition_stop_failed",
-                ErrorMessage: ex.Message);
+                ErrorMessage: ex.Message,
+                Text: session?.GetCurrentText());
         }
     }
 }

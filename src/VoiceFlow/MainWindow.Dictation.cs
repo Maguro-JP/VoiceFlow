@@ -136,6 +136,16 @@ public partial class MainWindow
         try
         {
             dictation.Session = await Service.StartAsync(SpeechLanguage, null, CancellationToken.None);
+            if (dictation.WithdrawnWhileStarting)
+            {
+                // Nothing was said yet, so the previous text and its overlay stay as they are.
+                await Service.CancelAsync(dictation.Session.SessionId, CancellationToken.None);
+                DevEventLog.Write("cancelled");
+                StatusText.Text = "音声入力をキャンセルしました";
+                await FinishAsync(dictation);
+                return;
+            }
+
             dictation.Session.PartialResult += OnSessionText;
             dictation.Session.FinalResult += OnSessionText;
             ShowListening(dictation);
@@ -149,8 +159,6 @@ public partial class MainWindow
         dictation.Phase = DictationPhase.Recording;
         DevEventLog.Write("recording-started", ("source", dictation.Source.ToString().ToLowerInvariant()));
         StopWhenCaptureEnds(dictation, dictation.Session);
-        if (dictation.WithdrawnWhileStarting)
-            await CancelAsync();
     }
 
     private void ShowListening(Dictation dictation)
@@ -356,9 +364,10 @@ public partial class MainWindow
         {
             // The clipboard holds something that cannot be put back, or somebody has just written to it.
             // Copying now would destroy exactly what the insertion was called off to protect.
+            const string hint = "「コピー」を押すと、今のクリップボードの内容と置き換わります。";
             StatusText.Text = result.Message;
             Overlay.ShowResult(
-                result.Message, "「コピー」を押すと、今のクリップボードの内容と置き換わります。", _transcript);
+                result.Message, dictation.EndNotice is null ? hint : $"{dictation.EndNotice}\n{hint}", _transcript);
             return;
         }
 
